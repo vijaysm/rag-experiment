@@ -31,7 +31,21 @@ sources:
       - "**/*.min.js"
     max_file_kb: 400
 
-  # Curated manuscripts, talks and notes. Drop PDFs / .md / .txt in the folder.
+  # Publications catalog built by `kb papers fetch` (OpenAlex search) and
+  # `kb papers import-bib --bib scholar.bib` (e.g. a Google Scholar export).
+  # One citable chunk per paper (abstract + DOI), plus pages of open-access PDFs.
+  - name: e3sm-papers
+    type: publications
+    local_path: data/publications/e3sm.jsonl
+    acl_group: public
+    queries:
+      - "E3SM"
+      - "\"Energy Exascale Earth System Model\""
+    since_year: 2014
+    max_results: 500
+
+  # Your own curated manuscripts, talks and notes. Drop PDFs / .md / .txt in the
+  # folder; add `<file>.meta.yaml` (doi, title, authors, year, venue) to cite them.
   - name: manuscripts
     type: local_docs
     local_path: data/manuscripts

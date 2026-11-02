@@ -26,6 +26,16 @@ class Chunk:
     meta: dict = field(default_factory=dict)
 
     @property
+    def cite(self) -> str:
+        """Human-readable citation: the paper reference, or repo path + lines + version."""
+        if self.meta.get("citation"):
+            page = f", p.{self.meta['page']}" if self.meta.get("page") else ""
+            return self.meta["citation"] + page
+        lines = f" L{self.start_line}-{self.end_line}" if self.end_line > self.start_line else f" L{self.start_line}"
+        ver = f" @ {self.version}" if self.version else ""
+        return f"{self.source}: {self.path}{lines}{ver}"
+
+    @property
     def id(self) -> str:
         key = f"{self.domain}|{self.source}|{self.path}|{self.start_line}|{self.title}"
         return hashlib.sha1(key.encode()).hexdigest()[:16]

@@ -6,19 +6,20 @@ import argparse
 import json
 import logging
 import sys
+from pathlib import Path
 
 from .config import load_domain
 from .embeddings import embedder_from_env
 from .store import Store
 
 DEFAULT_DB = "data/kb.sqlite"
-DEFAULT_DOMAIN = "config/domains/e3sm.yaml"
+DOMAIN_DIR = Path("config/domains")
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="kb")
     p.add_argument("--db", default=DEFAULT_DB)
-    p.add_argument("--domain", action="append", help=f"domain YAML (default {DEFAULT_DOMAIN})")
+    p.add_argument("--domain", action="append", help=f"domain YAML, repeatable (default: every {DOMAIN_DIR}/*.yaml)")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -32,7 +33,8 @@ def main(argv=None) -> int:
     s.add_argument("--kind")
 
     lk = sub.add_parser("lookup", help="exact fact lookup")
-    lk.add_argument("kind", choices=["compset", "grid", "grid_domain", "machine", "namelist"])
+    lk.add_argument("kind", choices=["compset", "grid", "grid_domain", "machine", "namelist",
+                                     "tool_option", "api"])
     lk.add_argument("key")
 
     a = sub.add_parser("ask", help="retrieve + answer with an OpenAI-compatible LLM")
@@ -50,10 +52,20 @@ def main(argv=None) -> int:
 
     sub.add_parser("stats")
 
+    pp = sub.add_parser("papers", help="build the publication catalog for a domain")
+    pp.add_argument("action", choices=["fetch", "import-bib", "pdfs", "list"])
+    pp.add_argument("--source", help="publications source name (default: the domain's first)")
+    pp.add_argument("--bib", help="BibTeX file for import-bib (e.g. a Google Scholar export)")
+    pp.add_argument("--max", type=int, help="max papers per query (fetch) or PDFs (pdfs)")
+    pp.add_argument("--mailto", help="contact email for the OpenAlex polite pool")
+
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(message)s", stream=sys.stderr)
-    domains = [load_domain(d) for d in (args.domain or [DEFAULT_DOMAIN])]
+    domain_files = args.domain or sorted(str(f) for f in DOMAIN_DIR.glob("*.yaml"))
+    if not domain_files:
+        p.error(f"no domain configs found in {DOMAIN_DIR}; pass --domain")
+    domains = [load_domain(d) for d in domain_files]
     store = Store(args.db)
 
     if args.cmd == "ingest":
@@ -75,7 +87,7 @@ def main(argv=None) -> int:
         from .llm import answer
 
         hits = store.search(args.question, k=args.k, embedder=embedder_from_env())
-        print(answer(args.question, hits, domains[0].description))
+        print(answer(args.question, hits, " ".join(d.description for d in domains)))
     elif args.cmd == "serve":
         from .server import build_server
 
@@ -94,8 +106,53 @@ def main(argv=None) -> int:
         return run_eval(store, args.questions, k=args.k, embedder=embedder_from_env())
     elif args.cmd == "stats":
         print(json.dumps(store.stats(), indent=2))
+    elif args.cmd == "papers":
+        return papers_cmd(args, domains)
     return 0
 
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def papers_cmd(args, domains) -> int:
+    from .ingest import publications as pub
+
+    srcs = [s for d in domains for s in d.sources if s.type == "publications"
+            and (not args.source or s.name == args.source)]
+    if not srcs:
+        print("no publications source configured (type: publications)", file=sys.stderr)
+        return 1
+    for src in srcs:
+        cat = src.local_path
+        if args.action == "fetch":
+            since = src.options.get("since_year")
+            for q in src.options.get("queries", []):
+                papers = pub.fetch_openalex(q, max_results=args.max or src.options.get("max_results", 300),
+                                            since_year=since, mailto=args.mailto)
+                added, updated = pub.merge_into_catalog(cat, papers)
+                print(f"{src.name}: {q!r}: {len(papers)} found, {added} new, {updated} updated")
+        elif args.action == "import-bib":
+            if not args.bib:
+                print("--bib is required", file=sys.stderr)
+                return 1
+            entries = pub.parse_bibtex(Path(args.bib).read_text(errors="replace"))
+            enriched = []
+            for e in entries:
+                try:
+                    found = pub.lookup_openalex(e, mailto=args.mailto)
+                except Exception as ex:  # offline: keep the BibTeX record as is
+                    logging.info("lookup failed for %s: %s", e["title"], ex)
+                    found = None
+                enriched.append({**found, **{k: v for k, v in e.items() if v}} if found else e)
+            added, updated = pub.merge_into_catalog(cat, enriched)
+            print(f"{src.name}: {len(entries)} BibTeX entries, {added} new, {updated} updated")
+        elif args.action == "pdfs":
+            n = pub.download_pdfs(cat, cat.parent / "pdfs" / src.name, limit=args.max)
+            print(f"{src.name}: downloaded {n} open-access PDFs")
+        elif args.action == "list":
+            for p in pub.load_catalog(cat):
+                print(pub.format_citation(p))
+        if args.action != "list":
+            print(f"  catalog: {cat}  (run `kb ingest --only {src.name}` to index it)")
+    return 0

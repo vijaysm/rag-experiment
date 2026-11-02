@@ -1,0 +1,54 @@
+# Domain bundle for MOAB: mesh handling, mbtempest remapping, the iMOAB coupling
+# API used by the E3SM MOAB driver, and pre-processing tools (map files,
+# SCRIP/H5M conversion, IC file generation).
+name: moab
+description: >
+  MOAB (Mesh-Oriented datABase): mesh I/O and manipulation, mbtempest mesh
+  generation and conservative remapping weights, the iMOAB coupling API used in
+  E3SM, and offline workflows for map files and initial condition generation.
+
+sources:
+  - name: MOAB
+    type: git_repo
+    url: https://bitbucket.org/fathomteam/moab
+    local_path: data/repos/MOAB
+    acl_group: public
+    include:
+      - "*.md"
+      - "doc/details/*.h"
+      - "tools/docs/*.md"
+      - "tools/**/*.cpp"
+      - "tools/**/*.hpp"
+      - "src/iMOAB.cpp"
+      - "src/moab/iMOAB.h"
+      - "src/Remapping/**/*.cpp"
+      - "src/moab/Remapping/**/*.hpp"
+      - "src/moab/*.hpp"
+      - "examples/**/*.cpp"
+      - "examples/**/*.py"
+      - "examples/**/*.F90"
+      - "test/mbtempest_regression/**"
+      - "pymoab/**/*.py"
+      - "pymoab/**/*.pyx"
+    exclude:
+      - "deprecated/**"
+      - "MeshFiles/**"
+      - "examples/old/**"
+    max_file_kb: 600
+
+  - name: moab-papers
+    type: publications
+    local_path: data/publications/moab.jsonl
+    acl_group: public
+    queries:
+      - "\"Mesh-Oriented datABase\""
+      - "MOAB TempestRemap remapping"
+      - "iMOAB coupler E3SM"
+    max_results: 200
+
+structured:
+  repo: MOAB
+  tool_options:
+    - "tools/*.cpp"
+  c_api:
+    - "src/moab/iMOAB.h"

@@ -6,14 +6,19 @@ import logging
 
 from .config import DomainConfig
 from .embeddings import Embedder
-from .ingest.cime_xml import ingest_cime_xml
+from .ingest.cime_xml import ingest_structured
 from .ingest.git_repo import ingest_git_repo, repo_revision
 from .ingest.local_docs import ingest_local_docs
+from .ingest.publications import ingest_publications
 from .store import Store
 
 log = logging.getLogger(__name__)
 
-CONNECTORS = {"git_repo": ingest_git_repo, "local_docs": ingest_local_docs}
+CONNECTORS = {
+    "git_repo": ingest_git_repo,
+    "local_docs": ingest_local_docs,
+    "publications": ingest_publications,
+}
 
 
 def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None,
@@ -28,6 +33,9 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
             continue
         if not src.local_path.exists():
             log.warning("skipping %s: %s does not exist", src.name, src.local_path)
+            if src.type != "git_repo":
+                # A removed catalog/folder must not leave stale, uncitable chunks behind.
+                store.clear_source(cfg.name, src.name)
             report[src.name] = "missing"
             continue
         store.clear_source(cfg.name, src.name)
@@ -47,7 +55,7 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
     if st and (not only or st.get("repo") in only):
         src = cfg.source(st["repo"])
         if src.local_path.exists():
-            facts, fact_chunks, version = ingest_cime_xml(st, src, cfg.name)
+            facts, fact_chunks, version = ingest_structured(st, src, cfg.name)
             store.clear_facts(cfg.name)
             store.add_facts(cfg.name, facts, version)
             store.clear_source(cfg.name, f"{src.name}:facts")

@@ -20,7 +20,7 @@ import random
 import sqlite3
 from pathlib import Path
 
-SYSTEM = ("You answer questions about E3SM using only the numbered context passages, "
+SYSTEM = ("You answer questions about E3SM and MOAB using only the numbered context passages, "
           "citing passages like [2]. If the context lacks the answer, say so.")
 
 
@@ -45,6 +45,12 @@ def templates(kind: str, key: str, d: dict):
         if d.get("COMPILERS"):
             yield (f"Which compilers are supported for E3SM on {key}?",
                    f"The compilers configured for {key} are {d['COMPILERS'].replace(',', ', ')}.")
+    elif kind == "tool_option" and d.get("desc"):
+        yield (f"What does the `--{d['option']}` option of {d['tool']} do?",
+               f"`{d['flags']}` ({d.get('type')}): {d['desc']}")
+    elif kind == "api" and d.get("brief"):
+        ops = f" It is a {d['operations'].lower()} operation." if d.get("operations") else ""
+        yield f"What does `{key}` do?", f"`{key}`: {d['brief']}{ops}"
     elif kind == "namelist" and len(d.get("desc", "")) > 30:
         comp = d.get("component", "").upper()
         yield (f"What does the {comp} namelist variable `{key}` do?",

@@ -201,7 +201,12 @@ class Store:
     def search_facts(self, query, domain=None, acl_groups=None) -> list[Hit]:
         """Fact chunks whose key exactly matches an identifier in the query."""
         hits = []
-        for tok in identifiers(query):
+        cands = identifiers(query)
+        # "mbtempest --order" style tool options: pair each word with each --flag.
+        flags = re.findall(r"(?<![\w-])--?([A-Za-z][\w-]*)", query)
+        words = re.findall(r"[A-Za-z][\w.]*", query)
+        cands += [f"{w} --{f}" for f in flags for w in words]
+        for tok in cands:
             rows = self.db.execute(
                 "SELECT path, line, kind FROM facts WHERE key_lower=?"
                 + (" AND domain=?" if domain else ""),
@@ -250,14 +255,15 @@ class Store:
             base += " AND domain=?"
             args.append(domain)
         rows = self.db.execute(base + " AND key_lower=?", [*args, key.lower()]).fetchall()
-        if not rows and kind == "compset":  # allow lookup by long name too
+        if not rows:  # alternate keys: compset long name, option short/long name
             rows = self.db.execute(base + " AND lower(extra_keys) LIKE ?",
                                    [*args, f'%"{key.lower()}"%']).fetchall()
         if not rows:
             rows = self.db.execute(base + " AND key_lower LIKE ? ORDER BY length(key) LIMIT ?",
                                    [*args, f"%{key.lower()}%", limit]).fetchall()
         return [{"kind": r[0], "key": r[1], "path": r[2], "line": r[3], "url": r[4],
-                 "version": r[5], "data": json.loads(r[6]), "domain": r[7]} for r in rows]
+                 "version": r[5], "data": json.loads(r[6]), "domain": r[7],
+                 "cite": f"{r[7]}: {r[2]} L{r[3]}" + (f" @ {r[5]}" if r[5] else "")} for r in rows]
 
     def stats(self) -> dict:
         return {

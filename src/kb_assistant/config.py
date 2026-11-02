@@ -11,13 +11,14 @@ import yaml
 @dataclass
 class SourceConfig:
     name: str
-    type: str  # git_repo | local_docs
+    type: str  # git_repo | local_docs | publications
     local_path: Path
     url: str = ""
     acl_group: str = "public"
     include: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
     max_file_kb: int = 400
+    options: dict = field(default_factory=dict)  # connector-specific, e.g. publication queries
 
 
 @dataclass
@@ -32,6 +33,9 @@ class DomainConfig:
             if s.name == name:
                 return s
         raise KeyError(f"no source named {name!r} in domain {self.name!r}")
+
+
+_SOURCE_KEYS = {"name", "type", "local_path", "url", "acl_group", "include", "exclude", "max_file_kb"}
 
 
 def load_domain(path: str | Path, base_dir: str | Path | None = None) -> DomainConfig:
@@ -54,6 +58,7 @@ def load_domain(path: str | Path, base_dir: str | Path | None = None) -> DomainC
                 include=s.get("include", []),
                 exclude=s.get("exclude", []),
                 max_file_kb=s.get("max_file_kb", 400),
+                options={k: v for k, v in s.items() if k not in _SOURCE_KEYS},
             )
         )
     return DomainConfig(
