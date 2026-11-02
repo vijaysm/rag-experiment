@@ -1,0 +1,50 @@
+# Domain bundle for E3SM. A second domain (MOAB) gets its own file with the
+# same shape; the pipeline, index and MCP server are shared.
+name: e3sm
+description: >
+  Energy Exascale Earth System Model: case setup, compsets, grids, machines,
+  namelists, pre-processing, diagnostics, and running on DOE LCF systems.
+
+sources:
+  - name: E3SM
+    type: git_repo
+    url: https://github.com/E3SM-Project/E3SM
+    local_path: data/repos/E3SM      # relative to the working directory
+    acl_group: public
+    include:
+      - "docs/**/*.md"
+      - "components/*/docs/**/*.md"
+      - "cime_config/**/*.xml"
+      - "cime_config/**/*.py"
+      - "components/*/cime_config/**/*.xml"
+      - "components/*/cime_config/**/*.py"
+      - "components/*/bld/**/*.xml"
+      - "components/**/*.F90"
+      - "components/**/*.cpp"
+      - "components/**/*.hpp"
+      - "components/**/*.py"
+      - "components/**/CMakeLists.txt"
+    exclude:
+      - "**/external/**"
+      - "**/externals/**"
+      - "**/test*/**"
+      - "**/*.min.js"
+    max_file_kb: 400
+
+  # Curated manuscripts, talks and notes. Drop PDFs / .md / .txt in the folder.
+  - name: manuscripts
+    type: local_docs
+    local_path: data/manuscripts
+    acl_group: public
+    include: ["**/*.pdf", "**/*.md", "**/*.txt"]
+
+# CIME XML files parsed into exact-lookup tables (paths relative to the E3SM repo).
+structured:
+  repo: E3SM
+  compsets:
+    - "cime_config/allactive/config_compsets.xml"
+    - "components/*/cime_config/config_compsets.xml"
+  grids: "cime_config/config_grids.xml"
+  machines: "cime_config/machines/config_machines.xml"
+  namelists:
+    - "components/*/bld/namelist_files/namelist_definition*.xml"

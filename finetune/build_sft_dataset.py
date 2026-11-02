@@ -1,0 +1,100 @@
+"""Build a retrieval-aware fine-tuning set (RAFT style) from the knowledge store.
+
+Each example gives the model the gold passage mixed with distractor passages and
+an answer that cites the gold passage by number. Training on this teaches an
+open-weight model (e.g. Gemma) E3SM vocabulary AND the habit of answering from
+context with citations, which is what the MCP/RAG setup needs at inference time.
+
+The answers here are generated from parsed CIME XML, so they are correct by
+construction. Add human-written Q&A (from Slack threads, tutorials, papers) to
+the same JSONL format for the parts XML cannot cover.
+
+    python finetune/build_sft_dataset.py --db data/kb.sqlite --out data/sft/e3sm_facts.jsonl
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sqlite3
+from pathlib import Path
+
+SYSTEM = ("You answer questions about E3SM using only the numbered context passages, "
+          "citing passages like [2]. If the context lacks the answer, say so.")
+
+
+def templates(kind: str, key: str, d: dict):
+    """Yield (question, answer-without-citation) pairs for one fact."""
+    if kind == "compset":
+        yield f"What is the long name of the {key} compset?", f"The {key} compset's long name is `{d['lname']}`."
+    elif kind == "grid":
+        g = d["grids"]
+        comps = ", ".join(f"{k}: `{v}`" for k, v in g.items() if v and v != "null")
+        yield f"Which component grids does the {key} grid alias use?", f"The {key} alias uses {comps}."
+        if g.get("ocnice") and g["ocnice"] != "null":
+            yield (f"What ocean/sea-ice mesh is used in {key}?",
+                   f"{key} uses the `{g['ocnice']}` ocean/sea-ice mesh.")
+    elif kind == "machine":
+        if d.get("MAX_MPITASKS_PER_NODE"):
+            yield (f"What is the maximum number of MPI tasks per node on {key}?",
+                   f"On {key}, MAX_MPITASKS_PER_NODE is {d['MAX_MPITASKS_PER_NODE']}.")
+        if d.get("DIN_LOC_ROOT"):
+            yield (f"Where is the E3SM input data directory on {key}?",
+                   f"On {key}, DIN_LOC_ROOT is `{d['DIN_LOC_ROOT']}`.")
+        if d.get("COMPILERS"):
+            yield (f"Which compilers are supported for E3SM on {key}?",
+                   f"The compilers configured for {key} are {d['COMPILERS'].replace(',', ', ')}.")
+    elif kind == "namelist" and len(d.get("desc", "")) > 30:
+        comp = d.get("component", "").upper()
+        yield (f"What does the {comp} namelist variable `{key}` do?",
+               f"`{key}` ({d.get('type')}, namelist group `{d.get('group')}`): {d['desc']}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default="data/kb.sqlite")
+    ap.add_argument("--out", default="data/sft/e3sm_facts.jsonl")
+    ap.add_argument("--distractors", type=int, default=3)
+    ap.add_argument("--p-no-gold", type=float, default=0.1,
+                    help="fraction of examples with the gold passage removed (teaches 'I don't know')")
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+
+    rng = random.Random(args.seed)
+    db = sqlite3.connect(args.db)
+    facts = db.execute("SELECT kind, key, path, line, data FROM facts").fetchall()
+    fact_text = {(p, ln): t for p, ln, t in db.execute(
+        "SELECT path, start_line, text FROM chunks WHERE kind='fact'")}
+    pool = [r[0] for r in db.execute(
+        "SELECT title || char(10) || substr(text, 1, 1500) FROM chunks "
+        "WHERE kind IN ('doc','config','code') ORDER BY random() LIMIT 5000")]
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    n = 0
+    with out.open("w") as f:
+        for kind, key, path, line, data in facts:
+            gold = fact_text.get((path, line))
+            if not gold:
+                continue
+            for q, a in templates(kind, key, json.loads(data)):
+                passages = rng.sample(pool, k=min(args.distractors, len(pool)))
+                drop_gold = rng.random() < args.p_no_gold
+                if not drop_gold:
+                    gold_pos = rng.randrange(len(passages) + 1)
+                    passages.insert(gold_pos, gold)
+                ctx = "\n\n".join(f"[{i}] {p}" for i, p in enumerate(passages, 1))
+                answer = ("The provided context does not contain this information."
+                          if drop_gold else f"{a} [{gold_pos + 1}]")
+                f.write(json.dumps({"messages": [
+                    {"role": "system", "content": SYSTEM},
+                    {"role": "user", "content": f"Context:\n{ctx}\n\nQuestion: {q}"},
+                    {"role": "assistant", "content": answer},
+                ], "meta": {"kind": kind, "key": key, "source": f"{path}#L{line}"}}) + "\n")
+                n += 1
+    print(f"wrote {n} examples to {out}")
+
+
+if __name__ == "__main__":
+    main()
