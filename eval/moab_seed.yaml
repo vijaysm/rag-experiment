@@ -5,6 +5,7 @@
   category: mbtempest
   expect_paths: [tools/docs/mbtempest.md]
   expect_text: [OVERLAP_MOAB]
+  expect_answer: ["5"]
 
 - id: mbtempest-se-to-fv
   question: How do I compute SE to FV remapping weights with mbtempest?
@@ -23,6 +24,7 @@
   category: mbtempest
   expect_text: [dual]
   expect_paths: [mbtempest]
+  expect_answer: ["--dual"]
 
 - id: imoab-loadmesh
   question: How does iMOAB_LoadMesh exchange ghost layers?
@@ -35,6 +37,7 @@
   category: imoab
   expect_paths: [iMOAB]
   expect_text: [iMOAB_RegisterApplication]
+  expect_answer: ["iMOAB_RegisterApplication"]
 
 - id: mbconvert-netcdf
   question: Can mbconvert convert between NetCDF formats?

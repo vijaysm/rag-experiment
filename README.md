@@ -27,6 +27,10 @@ kb lookup api iMOAB_LoadMesh
 kb eval eval/e3sm_seed.yaml && kb eval eval/moab_seed.yaml
 ```
 
+**Testing without a GPU first:** see [docs/TESTING.md](docs/TESTING.md) for the
+ladder from a mock model and a laptop-sized Gemma (Ollama) or hosted Gemma, through
+a CPU training smoke test, to a single GPU and then the cluster.
+
 ## Use it from Claude, Claude Code or an IDE (stdio)
 
 ```json

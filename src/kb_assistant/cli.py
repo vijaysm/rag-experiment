@@ -49,6 +49,9 @@ def main(argv=None) -> int:
     ev = sub.add_parser("eval", help="retrieval eval: recall@k against expected sources")
     ev.add_argument("questions", help="YAML eval file")
     ev.add_argument("-k", type=int, default=8)
+    ev.add_argument("--answers", action="store_true",
+                    help="also generate answers with KB_LLM_URL and score their citations")
+    ev.add_argument("--out", help="write answers to this JSONL file (with --answers)")
 
     sub.add_parser("stats")
 
@@ -103,6 +106,11 @@ def main(argv=None) -> int:
     elif args.cmd == "eval":
         from .evaluate import run_eval
 
+        if args.answers:
+            from .evaluate import run_answer_eval
+
+            return run_answer_eval(store, args.questions, " ".join(d.description for d in domains),
+                                   k=args.k, embedder=embedder_from_env(), out=args.out)
         return run_eval(store, args.questions, k=args.k, embedder=embedder_from_env())
     elif args.cmd == "stats":
         print(json.dumps(store.stats(), indent=2))
