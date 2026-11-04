@@ -1,0 +1,86 @@
+# Seed eval for the E3SM Confluence (e3sm.atlassian.net/wiki), written from the
+# Nov 2026 snapshot. expect_paths is <SPACE>/<page_id>.md, so a hit means the
+# right wiki page; the citation carries its URL and version. Needs
+# KB_ACL_GROUPS to include e3sm-internal.
+- id: wiki-moab-root
+  question: After building MOAB, how do I tell E3SM where it is installed?
+  category: moab-install
+  expect_paths: [DOC/4019814452.md]
+  expect_text: [MOAB_ROOT, config_machines.xml]
+  expect_answer: ["MOAB_ROOT"]
+
+- id: wiki-moab-required-tpls
+  question: Which third-party libraries must MOAB be configured with for the E3SM MOAB coupler?
+  category: moab-install
+  expect_paths: [DOC/4019814452.md]
+  expect_text: [TempestRemap, Eigen3, Zoltan]
+  expect_answer: ["TempestRemap", "Zoltan"]
+
+- id: wiki-moab-conda-coupler
+  question: Can I use the conda-forge MOAB package for the MOAB coupler in E3SM?
+  category: moab-install
+  expect_paths: [DOC/4019814452.md]
+  expect_text: [conda]
+
+- id: wiki-mbtempest-inferred
+  question: How do I generate inferred partitions with mbpart for mbtempest?
+  category: mbtempest
+  expect_paths: [DOC/932380820.md]
+  expect_text: [--inferred]
+  expect_answer: ["--inferred"]
+
+- id: wiki-mbtempest-se-dofs
+  question: Which mbconvert options add GLOBAL_DOFS for an SE mesh before running mbtempest?
+  category: mbtempest
+  expect_paths: [DOC/932380820.md]
+  expect_text: [GLOBAL_DOFS, mbconvert]
+  expect_answer: ["-B", "GLOBAL_DOFS"]
+
+- id: wiki-bfb-cart3d
+  question: Why can driver-moab results differ from driver-mct, and how do I restore BFB for vector maps?
+  category: moab-coupler
+  expect_paths: [IPD/6379536388.md]
+  expect_text: [VECT_MAP]
+  expect_answer: ["VECT_MAP=none"]
+
+- id: wiki-moab-test-option
+  question: How do I make a create_test run with the MOAB driver?
+  category: moab-coupler
+  expect_paths: [DOC/4019814452.md]
+  expect_text: [Vmoab]
+  expect_answer: ["Vmoab"]
+
+- id: wiki-map-naming
+  question: What is the naming convention for E3SM mapping files?
+  category: mapping
+  expect_paths: [DOC/1217757434.md]
+  expect_text: [map_grida_to_gridb]
+  expect_answer: ["map_grida_to_gridb"]
+
+- id: wiki-map-intbilin-mbtempest
+  question: Which mbtempest option produces an integrated bilinear map?
+  category: mapping
+  expect_paths: [DOC/1217757434.md]
+  expect_text: [intbilin, fvmethod]
+  expect_answer: ["--fvmethod intbilin"]
+
+- id: wiki-pe-layout-atm
+  question: How should I choose NTASKS_ATM for an ne30 atmosphere?
+  category: pe-layout
+  expect_paths: [DOC/82674556.md]
+  expect_text: [NTASKS_ATM, 5400]
+  expect_answer: ["5400"]
+
+- id: wiki-cmake-flags-file
+  question: How do I permanently disable optimization for one source file in the E3SM CMake build?
+  category: build
+  expect_paths: [DOC/1011942171.md]
+  expect_text: [NOOPT_FILES]
+  expect_answer: ["NOOPT_FILES"]
+
+- id: wiki-moab-h5m-debug
+  question: Which coupler debug setting writes wholeATM.h5m and the other MOAB h5m files?
+  category: moab-coupler
+  expect_paths: [IPD/3717858222.md]
+  expect_text: [wholeATM.h5m, MOABDEBUG]
+  expect_answer: ["MOABDEBUG"]

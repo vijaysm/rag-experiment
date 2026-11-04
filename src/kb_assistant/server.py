@@ -66,8 +66,8 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
                domain: str | None = None) -> list[dict]:
         """Hybrid keyword + semantic search over docs, code, configs and papers.
 
-        kind: optional filter, one of doc | code | config | fact | paper.
-        source: optional source name, e.g. "E3SM", "MOAB" or "e3sm-papers".
+        kind: optional filter, one of doc | code | config | fact | paper | wiki.
+        source: optional source name, e.g. "E3SM", "MOAB", "e3sm-papers" or "e3sm-confluence".
         domain: optional domain, "e3sm" or "moab".
         """
         hits = store.search(query, k=min(max(k, 1), 25), embedder=embedder, domain=domain,
