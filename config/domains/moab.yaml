@@ -13,27 +13,43 @@ sources:
     url: https://bitbucket.org/fathomteam/moab
     local_path: data/repos/MOAB
     acl_group: public
+    ref: master
     include:
       - "*.md"
+      - "doc/**/*.md"
       - "doc/details/*.h"
       - "tools/docs/*.md"
+      - "src/**/*.cpp"
+      - "src/**/*.hpp"
+      - "src/**/*.h"
+      - "src/**/*.c"
+      - "src/**/*.F90"
       - "tools/**/*.cpp"
       - "tools/**/*.hpp"
-      - "src/iMOAB.cpp"
-      - "src/moab/iMOAB.h"
-      - "src/Remapping/**/*.cpp"
-      - "src/moab/Remapping/**/*.hpp"
-      - "src/moab/*.hpp"
+      - "tools/**/*.h"
+      - "tools/**/*.py"
       - "examples/**/*.cpp"
       - "examples/**/*.py"
       - "examples/**/*.F90"
+      - "itaps/**/*.cpp"
+      - "itaps/**/*.hpp"
+      - "itaps/**/*.h"
+      - "itaps/**/*.F90"
       - "test/mbtempest_regression/**"
       - "pymoab/**/*.py"
       - "pymoab/**/*.pyx"
+      - "pymoab/**/*.pxd"
+      - "**/CMakeLists.txt"
+      - "config/*.cmake"
     exclude:
       - "deprecated/**"
       - "MeshFiles/**"
       - "examples/old/**"
+      - "**/*.h5m"
+      - "**/*.nc"
+      - "**/*.vtk"
+      - "**/*.exo"
+      - "**/*.g"
     max_file_kb: 600
 
   - name: moab-papers

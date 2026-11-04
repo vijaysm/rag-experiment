@@ -91,6 +91,38 @@ def split_markdown(lines: list[str], doc_title: str) -> list[Span]:
     return spans
 
 
+_RST_UNDERLINE = re.compile(r"^([=\-~^\"'`#*+:.])\1{2,}\s*$")
+
+
+def split_rst(lines: list[str], doc_title: str) -> list[Span]:
+    """reStructuredText (CIME's docs): a heading is a text line underlined with a
+    repeated punctuation character; levels follow the order characters first appear."""
+    levels: dict[str, int] = {}
+    heads: list[tuple[int, int, str]] = []
+    for i in range(1, len(lines)):
+        text, under = lines[i - 1].rstrip(), lines[i].rstrip()
+        m = _RST_UNDERLINE.match(under)
+        if not m or not text.strip() or _RST_UNDERLINE.match(text) or len(under) < len(text.strip()):
+            continue
+        level = levels.setdefault(m.group(1), len(levels) + 1)
+        # An overline above the title shares the heading's character.
+        start = i - 1 if i >= 2 and lines[i - 2].rstrip() == under else i
+        heads.append((start, level, text.strip()))
+    if not heads or heads[0][0] != 1:
+        heads.insert(0, (1, 0, doc_title))
+    spans: list[Span] = []
+    stack: list[tuple[int, str]] = []
+    for idx, (ln, level, text) in enumerate(heads):
+        while stack and stack[-1][0] >= level and level > 0:
+            stack.pop()
+        stack.append((level, text))
+        end = heads[idx + 1][0] - 1 if idx + 1 < len(heads) else len(lines)
+        if end < ln:
+            continue
+        spans.extend(_window(ln, end, " > ".join(t for _, t in stack)))
+    return spans
+
+
 # Fortran program units and C++/Python top-level definitions.
 _FORTRAN_UNIT = re.compile(
     r"^\s*(?:(?:pure|elemental|recursive|impure|module)\s+)*"
@@ -134,14 +166,16 @@ def split_code(lines: list[str], lang: str, file_title: str) -> list[Span]:
 
 def language_of(path: str) -> str:
     p = path.lower()
-    if p.endswith((".f90", ".f", ".f95", ".f03")):
+    if p.endswith((".f90", ".f", ".f95", ".f03", ".f08")):
         return "fortran"
-    if p.endswith(".py"):
+    if p.endswith((".py", ".pyx")):
         return "python"
-    if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx")):
+    if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx", ".c", ".hxx", ".cu")):
         return "cpp"
     if p.endswith(".md"):
         return "markdown"
+    if p.endswith(".rst"):
+        return "rst"
     if p.endswith(".xml"):
         return "xml"
     return "text"
@@ -152,6 +186,8 @@ def split_file(lines: list[str], path: str, title: str) -> tuple[str, list[Span]
     lang = language_of(path)
     if lang == "markdown":
         return "doc", split_markdown(lines, title)
+    if lang == "rst":
+        return "doc", split_rst(lines, title)
     if lang in ("fortran", "python", "cpp"):
         return "code", split_code(lines, lang, title)
     if lang == "xml":

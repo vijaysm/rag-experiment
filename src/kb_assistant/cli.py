@@ -55,6 +55,11 @@ def main(argv=None) -> int:
 
     sub.add_parser("stats")
 
+    rp = sub.add_parser("repos", help="clone/update the git repositories the domains index")
+    rp.add_argument("action", choices=["sync", "status"])
+    rp.add_argument("--only", nargs="*", help="source names, e.g. E3SM CIME MOAB")
+    rp.add_argument("--dry-run", action="store_true")
+
     pp = sub.add_parser("papers", help="build the publication catalog for a domain")
     pp.add_argument("action", choices=["fetch", "import-bib", "pdfs", "list"])
     pp.add_argument("--source", help="publications source name (default: the domain's first)")
@@ -124,6 +129,8 @@ def main(argv=None) -> int:
         return papers_cmd(args, domains)
     elif args.cmd == "confluence":
         return confluence_cmd(args, domains)
+    elif args.cmd == "repos":
+        return repos_cmd(args, domains)
     return 0
 
 
@@ -191,3 +198,31 @@ def confluence_cmd(args, domains) -> int:
                 meta, _, _ = cfl.read_page(f)
                 print(f"{cfl.page_citation(meta)}  {meta.get('url', '')}")
     return 0
+
+
+def repos_cmd(args, domains) -> int:
+    from .ingest.git_repo import repo_revision
+    from .ingest.repos import pinned_submodule_commit, sync_domain
+
+    rc = 0
+    for d in domains:
+        if args.action == "sync":
+            for r in sync_domain(d, args.only, dry_run=args.dry_run):
+                print(f"{d.name}/{r.source}: {r.action} {r.commit[:12]}  {r.path}  {r.detail}")
+                if r.action == "skipped" and not args.dry_run:
+                    rc = 1
+            continue
+        for s in d.sources:
+            if s.type != "git_repo" or (args.only and s.name not in args.only):
+                continue
+            sha, version = repo_revision(s.local_path) if s.local_path.exists() else ("", "")
+            line = f"{d.name}/{s.name}: {version or 'not cloned'}  {s.local_path}"
+            parent = s.options.get("submodule_of")
+            if parent:
+                pin = pinned_submodule_commit(d.source(parent).local_path, s.options["submodule_path"])
+                state = "matches" if pin and pin == sha else "DIFFERS from"
+                line += f"  ({state} {parent} pin {pin[:12] or '?'})"
+            print(line)
+    if args.action == "sync" and not args.dry_run:
+        print("next: kb -v ingest   (re-indexes every source at the synced commits)")
+    return rc

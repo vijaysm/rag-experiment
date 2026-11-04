@@ -44,6 +44,10 @@ _STOP = set(
     "the to use what when where which who why with you your".split()
 )
 
+_CODE_INTENT = re.compile(
+    r"\b(function|subroutine|routine|method|class|module|implement\w*|defined?|"
+    r"source code|code|call(?:s|ed)?|signature|variable)\b", re.IGNORECASE)
+
 # BM25 column weights: title, path, text.
 _BM25 = "bm25(chunks_fts, 5.0, 2.0, 1.0)"
 
@@ -237,6 +241,10 @@ class Store:
         lists = [self.search_bm25(query, k=n, **filters)]
         if not filters.get("kind"):
             lists.append(self.search_bm25(query, k=n, kinds=PROSE_KINDS, **filters))
+            if _CODE_INTENT.search(query):
+                # "which function implements ...", "where is X defined": give code its own
+                # lane, as prose gets one, so source files are not drowned out by docs.
+                lists.append(self.search_bm25(query, k=n, kinds=["code"], **filters))
             facts = self.search_facts(query, filters.get("domain"), filters.get("acl_groups"))
             if facts:
                 lists.append(facts)

@@ -28,8 +28,9 @@ from .store import Store
 MAX_READ_LINES = 400
 SNIPPET_CHARS = 1500
 
-INSTRUCTIONS = """Knowledge base for E3SM and MOAB: docs, source code, CIME
-configuration, MOAB tools and the iMOAB API, and publications.
+INSTRUCTIONS = """Knowledge base for E3SM and MOAB: docs and source code of
+E3SM, CIME (at the commit E3SM pins) and MOAB, CIME XML configuration, MOAB
+tools and the iMOAB API, and publications.
 
 Use `search` for free-text questions. Use the `lookup_*` tools for exact facts:
 compsets, grids, machines and namelist variables (E3SM); command-line options
@@ -58,6 +59,7 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
             "n": n, "title": c.title, "kind": c.kind, "source": c.source, "path": c.path,
             "lines": f"{c.start_line}-{c.end_line}", "version": c.version, "url": c.url,
             "cite": c.cite, "domain": c.domain,
+            **({"repo": c.meta["repo"], "commit": c.meta["commit"]} if c.meta.get("commit") else {}),
             "text": c.text[:SNIPPET_CHARS] + ("…" if len(c.text) > SNIPPET_CHARS else ""),
         }
 
@@ -67,7 +69,7 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
         """Hybrid keyword + semantic search over docs, code, configs and papers.
 
         kind: optional filter, one of doc | code | config | fact | paper | wiki.
-        source: optional source name, e.g. "E3SM", "MOAB", "e3sm-papers" or "e3sm-confluence".
+        source: optional source name, e.g. "E3SM", "CIME", "MOAB", "e3sm-papers" or "e3sm-confluence".
         domain: optional domain, "e3sm" or "moab".
         """
         hits = store.search(query, k=min(max(k, 1), 25), embedder=embedder, domain=domain,
@@ -121,7 +123,7 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
     @mcp.tool()
     def read_file(path: str, start_line: int = 1, end_line: int | None = None,
                   source: str = "E3SM") -> dict:
-        """Read lines of a file from an indexed repository, "E3SM" or "MOAB"
+        """Read lines of a file from an indexed repository: "E3SM", "CIME" or "MOAB"
         (max 400 lines per call). Returns a permalink to cite."""
         root = roots.get(source)
         if root is None:
