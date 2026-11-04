@@ -19,6 +19,9 @@ dependencies = [
 embed = ["sentence-transformers>=3"]
 # PDF manuscripts.
 pdf = ["pypdf>=4"]
+# LoRA fine-tuning (finetune/train_lora.py); tested with torch 2.15, transformers 5.22,
+# peft 0.21, trl 1.17.
+train = ["torch>=2.4", "transformers>=4.56", "peft>=0.17", "trl>=0.24", "datasets>=3", "accelerate>=1"]
 
 [project.scripts]
 kb = "kb_assistant.cli:main"

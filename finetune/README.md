@@ -24,7 +24,9 @@ Fine-tuning and retrieval do different jobs, so use both:
      accepted fixes, tutorial walkthroughs, and questions written from your
      manuscripts. Keep the retrieved context in the prompt the same way.
    * Hold out the eval questions. Never train on them.
-3. **LoRA / QLoRA** on a single GPU node (e.g. an A100/H100 node at ALCF or
+3. **Smoke-test, then train.** `python finetune/train_lora.py --smoke` runs the
+   whole training path on CPU in about a minute (see `docs/TESTING.md`). Then
+   **LoRA / QLoRA** with `finetune/train_lora.py` on a single GPU node (e.g. an A100/H100 node at ALCF or
    NERSC) with Hugging Face TRL `SFTTrainer`, Unsloth, or torchtune. Typical
    starting point: rank 16, alpha 32, lr 1e-4 to 2e-4, 2 to 3 epochs, max
    sequence length large enough for 4 to 8 passages.
