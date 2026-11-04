@@ -2,10 +2,12 @@
 
 An MCP server that answers E3SM and MOAB questions from an index of the E3SM
 and MOAB repositories (docs, CIME XML configs, MOAB tools and the iMOAB API,
-code) and a citable catalog of publications. Slack and Confluence come later.
+code), the E3SM Confluence wiki, and a citable catalog of publications. Slack
+comes later.
 
 **Every result carries a citation**: `cite` (readable reference) and `url`
-(a GitHub/Bitbucket permalink at the indexed commit, or a DOI for papers). The
+(a GitHub/Bitbucket permalink at the indexed commit, a DOI for papers, or the
+Confluence page URL and version for wiki pages). The
 server instructions and the `kb ask` prompt require answers to cite retrieved
 results inline as `[n]` and never to cite anything that was not retrieved.
 
@@ -107,8 +109,30 @@ kb ingest --embed
   venue) so they cite properly; then `kb ingest --only manuscripts`.
 * **More repos** (CIME, e3sm_diags, zppy, E3SM Unified, Polaris ...): add another
   `git_repo` entry to a domain YAML. GitHub and Bitbucket permalinks are supported.
-* **Slack / Confluence:** planned as live MCP tools (Rovo MCP with per-user
-  OAuth) plus an allow-listed Slack thread indexer; every chunk already has an
+* **Confluence** (`type: confluence` sources `e3sm-confluence`, `moab-confluence`):
+  pages from https://e3sm.atlassian.net/wiki are snapshotted to Markdown, one
+  file per page at `data/confluence/<domain>/<SPACE>/<page_id>.md`, with front
+  matter holding the page id, title, space, URL, version and last-modified date.
+  Every chunk cites the page, e.g.
+  `Confluence DOC: "Installing MOAB for E3SM" (v28, 2026-07-22), section "Testing"`
+  plus its URL. `e3sm-confluence` takes whole spaces (DOC, ED, ET, IPD, EIDMG);
+  `moab-confluence` takes MOAB-related pages from any space via CQL.
+  ```bash
+  export CONFLUENCE_EMAIL=you@anl.gov                  # Atlassian account
+  export CONFLUENCE_API_TOKEN=...                      # id.atlassian.com > Security > API tokens
+  kb confluence fetch                                  # all confluence sources; unchanged versions are skipped
+  kb confluence fetch --since 2026-10-01               # incremental refresh
+  kb confluence list                                   # print page citations
+  kb ingest --only e3sm-confluence moab-confluence
+  ```
+  (Data Center / Server sites: set `CONFLUENCE_PAT` instead.) A snapshot made
+  another way, e.g. through the Atlassian (Rovo) MCP connector, only needs the
+  same file layout; `confluence.page_from_mcp` converts `getConfluenceContent`
+  results. The wiki is for project members only, so these sources use
+  `acl_group: e3sm-internal`; the server returns them only when
+  `KB_ACL_GROUPS` includes `e3sm-internal`. `eval/confluence_seed.yaml` checks
+  retrieval of wiki answers.
+* **Slack:** planned as an allow-listed thread indexer. Every chunk has an
   `acl_group`, and the server only returns groups listed in `KB_ACL_GROUPS`
   (default `public`).
 
@@ -128,6 +152,7 @@ src/kb_assistant/
   ingest/source_facts.py     MOAB tool options (addOpt) and iMOAB API docs -> exact facts
   ingest/publications.py     OpenAlex / BibTeX -> citable paper catalog -> chunks
   ingest/local_docs.py       manuscripts (PDF per page, Markdown by section)
+  ingest/confluence.py       Confluence REST -> Markdown snapshot -> chunks citing page URL/version
   chunking.py                heading-aware Markdown, Fortran/C++/Python unit splitting
   store.py                   SQLite FTS5 (BM25) + vectors + facts; hybrid search
   server.py                  MCP server

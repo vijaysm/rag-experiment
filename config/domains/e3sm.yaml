@@ -52,6 +52,26 @@ sources:
     acl_group: public
     include: ["**/*.pdf", "**/*.md", "**/*.txt"]
 
+  # E3SM Confluence (https://e3sm.atlassian.net/wiki). `kb confluence fetch`
+  # snapshots pages to data/confluence/e3sm/<SPACE>/<page_id>.md with citation
+  # front matter; needs CONFLUENCE_EMAIL + CONFLUENCE_API_TOKEN
+  # (https://id.atlassian.com/manage-profile/security/api-tokens).
+  # The wiki is for project members only, hence the non-public acl_group:
+  # add e3sm-internal to KB_ACL_GROUPS for users allowed to see it.
+  - name: e3sm-confluence
+    type: confluence
+    url: https://e3sm.atlassian.net/wiki
+    local_path: data/confluence/e3sm
+    acl_group: e3sm-internal
+    spaces:
+      - DOC      # E3SM Documentation (how-tos, machines, mapping, releases)
+      - ED       # E3SM Documentation - Internal
+      - ET       # E3SM Tutorials
+      - IPD      # Infrastructure, Performance, and Data (coupler, MOAB driver)
+      - EIDMG    # E3SM Infrastructure Group (older infra pages)
+    # Or select pages directly instead of whole spaces, e.g.:
+    # cql: 'type = page AND space = "DOC" AND label = "howto"'
+
 # CIME XML files parsed into exact-lookup tables (paths relative to the E3SM repo).
 structured:
   repo: E3SM

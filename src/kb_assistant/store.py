@@ -48,6 +48,16 @@ _STOP = set(
 _BM25 = "bm25(chunks_fts, 5.0, 2.0, 1.0)"
 
 
+# Prose kinds get their own BM25 lane so code does not crowd them out.
+PROSE_KINDS = ["doc", "paper", "wiki"]
+
+
+def _same_passage(c: Chunk) -> str:
+    """One passage indexed under two domains (e.g. a MOAB wiki page in both the
+    e3sm and moab bundles) is one search result."""
+    return f"{c.url}|{c.path}|{c.start_line}|{c.end_line}" if c.url else c.id
+
+
 @dataclass
 class Hit:
     chunk: Chunk
@@ -226,7 +236,7 @@ class Store:
         n = max(40, k)
         lists = [self.search_bm25(query, k=n, **filters)]
         if not filters.get("kind"):
-            lists.append(self.search_bm25(query, k=n, kinds=["doc", "paper"], **filters))
+            lists.append(self.search_bm25(query, k=n, kinds=PROSE_KINDS, **filters))
             facts = self.search_facts(query, filters.get("domain"), filters.get("acl_groups"))
             if facts:
                 lists.append(facts)
@@ -235,15 +245,16 @@ class Store:
             for comp, prefix in self.component_prefixes().items():
                 if comp in words:
                     lists.append(self.search_bm25(query, k=n, path_prefix=prefix,
-                                                      kinds=["doc", "paper"], **filters))
+                                                      kinds=PROSE_KINDS, **filters))
         if embedder is not None:
             qv = embedder.embed([query])[0]
             lists.append(self.search_vector(qv, k=max(40, k), **filters))
         fused: dict[str, tuple[float, Chunk]] = {}
         for hits in lists:
             for rank, h in enumerate(hits):
-                s, _ = fused.get(h.chunk.id, (0.0, h.chunk))
-                fused[h.chunk.id] = (s + 1.0 / (rrf_k + rank + 1), h.chunk)
+                key = _same_passage(h.chunk)
+                s, c = fused.get(key, (0.0, h.chunk))
+                fused[key] = (s + 1.0 / (rrf_k + rank + 1), c)
         ranked = sorted(fused.values(), key=lambda t: -t[0])[:k]
         return [Hit(c, s) for s, c in ranked]
 

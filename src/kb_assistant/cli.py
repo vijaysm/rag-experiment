@@ -62,6 +62,12 @@ def main(argv=None) -> int:
     pp.add_argument("--max", type=int, help="max papers per query (fetch) or PDFs (pdfs)")
     pp.add_argument("--mailto", help="contact email for the OpenAlex polite pool")
 
+    cf = sub.add_parser("confluence", help="snapshot Confluence pages to Markdown for indexing")
+    cf.add_argument("action", choices=["fetch", "list"])
+    cf.add_argument("--source", help="confluence source name (default: all)")
+    cf.add_argument("--max", type=int, help="max pages to fetch per source")
+    cf.add_argument("--since", help="only pages modified on/after this date (YYYY-MM-DD)")
+
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(message)s", stream=sys.stderr)
@@ -116,6 +122,8 @@ def main(argv=None) -> int:
         print(json.dumps(store.stats(), indent=2))
     elif args.cmd == "papers":
         return papers_cmd(args, domains)
+    elif args.cmd == "confluence":
+        return confluence_cmd(args, domains)
     return 0
 
 
@@ -163,4 +171,23 @@ def papers_cmd(args, domains) -> int:
                 print(pub.format_citation(p))
         if args.action != "list":
             print(f"  catalog: {cat}  (run `kb ingest --only {src.name}` to index it)")
+    return 0
+
+
+def confluence_cmd(args, domains) -> int:
+    from .ingest import confluence as cfl
+
+    srcs = [s for d in domains for s in d.sources if s.type == "confluence"
+            and (not args.source or s.name == args.source)]
+    if not srcs:
+        print("no confluence source configured (type: confluence)", file=sys.stderr)
+        return 1
+    for src in srcs:
+        if args.action == "fetch":
+            stats = cfl.fetch_confluence(src, max_pages=args.max, since=args.since)
+            print(f"{src.name}: {stats}  snapshot: {src.local_path}  (run `kb ingest --only {src.name}`)")
+        else:
+            for f in sorted(src.local_path.rglob("*.md")) if src.local_path.exists() else []:
+                meta, _, _ = cfl.read_page(f)
+                print(f"{cfl.page_citation(meta)}  {meta.get('url', '')}")
     return 0
