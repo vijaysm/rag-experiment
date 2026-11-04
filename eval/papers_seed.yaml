@@ -1,0 +1,95 @@
+# Seed retrieval/answer eval for the publication corpus (config/references/e3sm_open_access.yaml).
+# Each answer was checked against the paper's full text (Nov 2026). expect_paths is the
+# paper's DOI, which is the chunk path for publication chunks. Run with:
+#   kb papers seed && kb papers texts --dir <fulltext dir>  (or kb papers pdfs)
+#   kb ingest --only e3sm-papers moab-papers
+#   kb eval eval/papers_seed.yaml            (retrieval)
+#   kb eval --answers eval/papers_seed.yaml  (answers + citations, needs KB_LLM_URL)
+# Generated, held-out questions come from finetune/build_paper_corpus.py --qa (papers_eval.yaml).
+- id: paper-omega-replaces-mpaso
+  question: Which new ocean model is planned to replace MPAS-Ocean in E3SM, and what is it written in?
+  category: papers
+  expect_paths: [10.5194/gmd-19-3569-2026]
+  expect_text: [Omega, Kokkos]
+  expect_answer: [Omega]
+
+- id: paper-hommexx-kokkos
+  question: How was the HOMME dynamical core made performance portable in HOMMEXX?
+  category: papers
+  expect_paths: [10.5194/gmd-12-1423-2019]
+  expect_text: [Kokkos]
+  expect_answer: [Kokkos]
+
+- id: paper-nh-dycore-summit-sypd
+  question: How many simulated years per day did the nonhydrostatic E3SM dycore reach on the full Summit machine at cloud-resolving resolution?
+  category: papers
+  expect_paths: [10.1109/sc41405.2020.00096]
+  expect_text: ["0.97"]
+  expect_answer: ["0.97"]
+
+- id: paper-moab-coupler-remap
+  question: Which libraries generate conservative remapping weights that the MOAB-based E3SM coupler can compute online?
+  category: papers
+  expect_paths: [10.5194/gmd-13-2355-2020]
+  expect_text: [TempestRemap]
+  expect_answer: [TempestRemap]
+
+- id: paper-mira-acronym
+  question: What does the MIRA protocol for comparing remapping algorithms stand for?
+  category: papers
+  expect_paths: [10.5194/gmd-15-6601-2022]
+  expect_answer: [Metrics for Intercomparison of Remapping Algorithms]
+
+- id: paper-monotone-remap
+  question: What strategies exist for conservative and non-conservative monotone remapping on the sphere in TempestRemap?
+  category: papers
+  expect_paths: [10.5194/gmd-16-1537-2023]
+  expect_text: [monotone]
+
+- id: paper-e3sm-diags-language
+  question: What language is the E3SM Diags evaluation package written in and what is its module name?
+  category: papers
+  expect_paths: [10.5194/gmd-15-9031-2022]
+  expect_text: [e3sm_diags]
+  expect_answer: [Python, e3sm_diags]
+
+- id: paper-mali-velocity-solver
+  question: Which velocity solvers does the MPAS-Albany Land Ice (MALI) model use?
+  category: papers
+  expect_paths: [10.5194/gmd-11-3747-2018]
+  expect_text: [Albany]
+  expect_answer: [Albany]
+
+- id: paper-v21-submesoscale
+  question: What ocean parameterization was added in E3SM version 2.1 and how did it affect the simulation?
+  category: papers
+  expect_paths: [10.5194/gmd-18-1613-2025]
+  expect_text: [submesoscale]
+  expect_answer: [submesoscale]
+
+- id: paper-elm-vsfm
+  question: What is VSFM in the E3SM Land Model and what benchmark was it verified against?
+  category: papers
+  expect_paths: [10.5194/gmd-11-4085-2018]
+  expect_text: [Variably Saturated Flow Model]
+  expect_answer: [PFLOTRAN]
+
+- id: paper-rrm-conus
+  question: Over which region was the EAMv1 regionally refined test bed mesh refined?
+  category: papers
+  expect_paths: [10.5194/gmd-12-2679-2019]
+  expect_text: [CONUS]
+  expect_answer: [contiguous United States]
+
+- id: paper-reproducibility-fdr
+  question: How does the enhanced E3SM climate reproducibility test account for testing many output variables at once?
+  category: papers
+  expect_paths: [10.5194/esd-17-23-2026]
+  expect_text: [false discovery rate]
+  expect_answer: [false discovery rate]
+
+- id: paper-moab-origin
+  question: Where was the MOAB mesh-oriented database first described?
+  category: papers
+  expect_paths: [10.2172/970174]
+  expect_text: [MOAB]

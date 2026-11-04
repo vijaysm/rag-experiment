@@ -1,0 +1,2022 @@
+# Curated, openly readable literature on E3SM, its components and libraries
+# (MOAB, TempestRemap, MCT/CPL, PIO/SCORPIO, Kokkos, HOMME, MPAS, ELM, ...).
+#
+# Built 2026-11-04 with Exa web search; every DOI was resolved against Crossref
+# and `license` is the publisher's version-of-record license from Crossref
+# (Copernicus journals are CC BY). Where the publisher copy is not openly
+# licensed but a DOE public-access copy exists on OSTI, license is
+# doe-public-access and osti_id points at it. license_source says which.
+#
+# License tiers (src/kb_assistant/ingest/oa.py):
+#   train    cc-by, cc-by-sa, cc0, public-domain   full text indexed + usable for fine-tuning
+#   index    cc-by-nc*, *-nd, arXiv, OSTI, free    full text indexed for retrieval with citations
+#   metadata unknown                               citation + abstract only
+#
+# Load:   kb papers seed      (merges into data/publications/e3sm.jsonl)
+# Check:  kb papers enrich --mailto you@lab.gov   (Crossref + Unpaywall refresh)
+# Fetch:  kb papers pdfs      (downloads PDFs for train+index tiers)
+# Add entries by hand at the end; doi + title + license are the minimum.
+- doi: 10.2172/751602
+  title: 'PDS/PIO: Lightweight libraries for collective parallel I/O'
+  authors:
+  - Judith Sturtevant
+  - Pang-Chieh Chen
+  - Philip D. Heermann
+  - M Christon
+  - David S. Greenberg
+  year: 2000
+  venue: U.S. Department of Energy technical report
+  license: doe-public-access
+  license_source: OSTI DOE report
+  topics:
+  - parallel I/O
+  pdf_url: https://www.osti.gov/servlets/purl/751602
+  landing_url: https://doi.org/10.2172/751602
+  osti_id: '751602'
+  found_by: exa-agent-2
+- doi: 10.1007/3-540-45545-0_27
+  title: The Model Coupling Toolkit
+  authors:
+  - Jay Walter Larson
+  - Robert Jacob
+  - Ian T Foster
+  - Jing Guo
+  year: 2001
+  venue: Lecture Notes in Computer Science 2073, ICCS 2001, pp. 185-194
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - coupling
+  pdf_url: https://www.osti.gov/servlets/purl/781258
+  landing_url: https://doi.org/10.1007/3-540-45545-0_27
+  osti_id: '781258'
+  found_by: exa-agent-2
+- doi: 10.1007/3-540-46080-2_79
+  title: A Real Application of the Model Coupling Toolkit
+  authors:
+  - Everest T. Ong
+  - Jay Walter Larson
+  - Robert Jacob
+  year: 2002
+  venue: Lecture Notes in Computer Science 2330, ICCS 2002, pp. 748-757
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - coupling
+  pdf_url: https://www.osti.gov/servlets/purl/795806
+  landing_url: https://doi.org/10.1007/3-540-46080-2_79
+  osti_id: '795806'
+  found_by: exa-agent-2
+- doi: 10.2172/970174
+  title: 'MOAB : a mesh-oriented database.'
+  authors:
+  - Timothy J. Tautges
+  - Corey D. Ernst
+  - Clint Stimpson
+  year: 2004
+  venue: Report
+  license: doe-public-access
+  license_source: OSTI DOE report
+  topics:
+  - MOAB
+  pdf_url: https://www.osti.gov/servlets/purl/970174
+  landing_url: https://doi.org/10.2172/970174
+  osti_id: '970174'
+  found_by: exa-agent-1
+- doi: 10.1007/s00366-004-0296-0
+  title: 'MOAB-SD: integrated structured and unstructured mesh representation'
+  authors:
+  - Timothy J. Tautges
+  year: 2004
+  venue: Engineering with Computers
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - MOAB
+  landing_url: https://doi.org/10.1007/s00366-004-0296-0
+  found_by: exa-agent-1
+- doi: 10.1177/1094342005056117
+  title: 'CPL6: The New Extensible, High Performance Parallel Coupler for the Community Climate System Model'
+  authors:
+  - Anthony P Craig
+  - Robert Jacob
+  - Brian Kauffman
+  - Tom Bettge
+  - Jay Walter Larson
+  - Everest T. Ong
+  - Chris H. Q. Ding
+  - Yun He
+  year: 2005
+  venue: The International Journal of High Performance Computing Applications 19(3):309-327
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - coupling
+  - HPC performance
+  pdf_url: https://www.osti.gov/servlets/purl/877631
+  landing_url: https://doi.org/10.1177/1094342005056117
+  osti_id: '877631'
+  found_by: exa-agent-2
+- doi: 10.1177/1094342005056116
+  title: M × N Communication and Parallel Interpolation in Community Climate System Model Version 3 Using the Model
+    Coupling Toolkit
+  authors:
+  - Robert Jacob
+  - Jay Walter Larson
+  - Everest T. Ong
+  year: 2005
+  venue: The International Journal of High Performance Computing Applications 19(3):293-307
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - coupling
+  landing_url: https://doi.org/10.1177/1094342005056116
+  found_by: exa-agent-2
+- doi: 10.1177/1094342005056115
+  title: 'The Model Coupling Toolkit: A New Fortran90 Toolkit for Building Multiphysics Parallel Coupled Models'
+  authors:
+  - Jay Walter Larson
+  - Robert Jacob
+  - Everest T. Ong
+  year: 2005
+  venue: The International Journal of High Performance Computing Applications 19(3):277-292
+  license: free-to-read
+  license_source: 'exa-agent-2: free PDF found, license not stated'
+  topics:
+  - coupling
+  pdf_url: https://web.cels.anl.gov/projects/climate/mct/cpl6P1222.pdf
+  landing_url: https://doi.org/10.1177/1094342005056115
+  found_by: exa-agent-2
+- doi: 10.1088/1742-6596/78/1/012015
+  title: Interoperable mesh and geometry tools for advanced petascale simulations
+  authors:
+  - Lori Freitag Diachin
+  - Andy Bauer
+  - Brian Fix
+  - Jason A. Kraftcheck
+  - Kenneth E. Jansen
+  - Xiang Dong Luo
+  - M. Miller
+  - Carl F. Ollivier Gooch
+  - Mark S. Shephard
+  - Tim Tautges
+  - Harold E. Trease
+  year: 2007
+  venue: 'Journal of Physics: Conference Series'
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - E3SM
+  pdf_url: https://www.osti.gov/servlets/purl/957620
+  landing_url: https://doi.org/10.1088/1742-6596/78/1/012015
+  osti_id: '957620'
+  found_by: exa-agent-2
+- doi: 10.2172/948286
+  title: Parallel tetrahedral mesh refinement with MOAB.
+  authors:
+  - David C. Thompson
+  - Philippe Pierre Pebay
+  year: 2008
+  venue: Sandia National Laboratories technical report (SAND2008-7881)
+  license: doe-public-access
+  license_source: OSTI DOE report
+  topics:
+  - MOAB
+  pdf_url: https://www.osti.gov/servlets/purl/948286
+  landing_url: https://www.osti.gov/biblio/948286
+  osti_id: '948286'
+  found_by: exa-agent-2
+- doi: 10.1088/1742-6596/180/1/012011
+  title: Interoperable mesh components for large-scale, distributed-memory simulations
+  authors:
+  - Karen Devine
+  - Lori Freitag Diachin
+  - Jason A. Kraftcheck
+  - Kenneth E. Jansen
+  - Vitus J. Leung
+  - Xun-Jiang Luo
+  - Mark C. Miller
+  - Carl F. Ollivier-Gooch
+  - Aleksandr Ovcharenko
+  - Onkar Sahni
+  - Mark S. Shephard
+  - Tim Tautges
+  - Ting Xie
+  - Min Zhou
+  year: 2009
+  venue: 'Journal of Physics: Conference Series'
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - E3SM
+  pdf_url: https://www.osti.gov/servlets/purl/1348998
+  landing_url: https://doi.org/10.1088/1742-6596/180/1/012011
+  osti_id: '1348998'
+  found_by: exa-agent-2
+- doi: 10.1177/1094342011428141
+  title: A new flexible coupler for earth system modeling developed for CCSM4 and CESM1
+  authors:
+  - Anthony P Craig
+  - Mariana Vertenstein
+  - Robert Jacob
+  year: 2011
+  venue: The International Journal of High Performance Computing Applications
+  license: free-to-read
+  license_source: 'exa-agent-2: free PDF found, license not stated'
+  topics:
+  - coupling
+  pdf_url: https://www.mcs.anl.gov/uploads/cels/papers/P1838.pdf
+  landing_url: https://doi.org/10.1177/1094342011428141
+  found_by: exa-agent-2
+- doi: 10.1177/1094342011428143
+  title: An application-level parallel I/O library for Earth system models
+  authors:
+  - John M. Dennis
+  - Jim Edwards
+  - Ray Loy
+  - Robert Jacob
+  - Arthur A. Mirin
+  - Anthony P. Craig
+  - Mariana Vertenstein
+  year: 2011
+  venue: The International Journal of High Performance Computing Applications
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - parallel I/O
+  pdf_url: https://www.osti.gov/servlets/purl/1564919
+  landing_url: https://doi.org/10.1177/1094342011428143
+  osti_id: '1564919'
+  found_by: exa-agent-2
+- doi: 10.1016/j.envsoft.2011.08.007
+  title: Efficient data IO for a Parallel Global Cloud Resolving Model
+  authors:
+  - Bruce J. Palmer
+  - Annette Koontz
+  - Karen L. Schuchardt
+  - Ross P. Heikes
+  - David Allan Randall
+  year: 2011
+  venue: Environmental Modelling & Software
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - parallel I/O
+  pdf_url: https://www.osti.gov/servlets/purl/1033837
+  landing_url: https://doi.org/10.1016/j.envsoft.2011.08.007
+  osti_id: '1033837'
+  found_by: exa-agent-2
+- doi: 10.1177/1094342012436965
+  title: Computational performance of ultra-high-resolution capability in the Community Earth System Model
+  authors:
+  - John M. Dennis
+  - Mariana Vertenstein
+  - Patrick H. Worley
+  - Arthur A. Mirin
+  - Anthony P. Craig
+  - Robert Jacob
+  - Sheri A. Mickelson
+  year: 2012
+  venue: The International Journal of High Performance Computing Applications
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - coupling
+  - HPC performance
+  landing_url: https://doi.org/10.1177/1094342012436965
+  found_by: exa-agent-2
+- doi: 10.1016/j.procs.2012.04.105
+  title: Coupling a Basin Modeling and a Seismic Code using MOAB
+  authors:
+  - Mi Yan
+  - Kirk E. Jordan
+  - Dinesh Kaushik
+  - Michael Perrone
+  - Vipin Sachdeva
+  - Timothy J. Tautges
+  - J. H. Magerlein
+  year: 2012
+  venue: Procedia Computer Science
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - MOAB
+  - coupling
+  pdf_url: https://sciencedirect.com/science/article/pii/S1877050912002268/pdf
+  landing_url: https://doi.org/10.1016/j.procs.2012.04.105
+  found_by: exa-agent-2
+- doi: 10.1175/jhm-d-12-015.1
+  title: A Physically Based Runoff Routing Model for Land Surface and Earth System Models
+  authors:
+  - Hongyi Li
+  - Mark S. Wigmosta
+  - Huan Wu
+  year: 2013
+  venue: Journal of Hydrometeorology
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - ELM land
+  - MOSART river
+  landing_url: https://doi.org/10.1175/JHM-D-12-015.1
+  found_by: exa-agent-1
+- doi: 10.1109/xsw.2013.7
+  title: 'Kokkos: Enabling Performance Portability Across Manycore Architectures'
+  authors:
+  - Harold Edwards
+  - Christian Robert Trott
+  year: 2013
+  venue: Extreme Scaling Workshop
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  pdf_url: https://www.osti.gov/servlets/purl/1710317
+  landing_url: https://doi.org/10.1109/xsw.2013.7
+  osti_id: '1710317'
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-7-93-2014
+  title: A fast input/output library for high-resolution climate models
+  authors:
+  - Xiaomeng Huang
+  - Weizhe Wang
+  - FU Hui-ping
+  - Guangwen Yang
+  - Bo Wang
+  - C. Zhang
+  year: 2014
+  venue: Geoscientific Model Development 7:93-104
+  license: cc-by
+  license_source: crossref
+  topics:
+  - parallel I/O
+  pdf_url: https://gmd.copernicus.org/articles/7/93/2014/gmd-7-93-2014.pdf
+  landing_url: https://doi.org/10.5194/gmd-7-93-2014
+  found_by: exa-agent-2
+- doi: 10.1016/j.jpdc.2014.07.003
+  title: 'Kokkos: Enabling manycore performance portability through polymorphic memory access patterns'
+  authors:
+  - Harold Edwards
+  - Christian Robert Trott
+  - Daniel Sunderland
+  year: 2014
+  venue: Journal of Parallel and Distributed Computing
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  pdf_url: https://www.osti.gov/servlets/purl/1106586
+  landing_url: https://doi.org/10.1016/j.jpdc.2014.07.003
+  osti_id: '1106586'
+  found_by: exa-agent-1
+- doi: 10.1175/mwr-d-14-00343.1
+  title: 'Arbitrary-Order Conservative and Consistent Remapping and a Theory of Linear Maps: Part I'
+  authors:
+  - Paul A. Ullrich
+  - Mark A. Taylor
+  year: 2015
+  venue: Monthly Weather Review
+  license: free-to-read
+  license_source: 'exa-agent-1: free PDF found, license not stated'
+  topics:
+  - remapping
+  pdf_url: https://journals.ametsoc.org/view/journals/mwre/143/6/mwr-d-14-00343.1.pdf
+  landing_url: https://doi.org/10.1175/MWR-D-14-00343.1
+  found_by: exa-agent-1
+- doi: 10.1002/2014ms000368
+  title: Short‑term time step convergence in a climate model
+  authors:
+  - Hui Wan
+  - Philip J. Rasch
+  - Mark A. Taylor
+  - Christiane Jablonowski
+  year: 2015
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - testing/reproducibility
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdf/10.1002/2014MS000368
+  landing_url: https://doi.org/10.1002/2014MS000368
+  osti_id: '1240461'
+  found_by: exa-agent-2
+- doi: 10.1175/mwr-d-15-0301.1
+  title: 'Arbitrary-Order Conservative and Consistent Remapping and a Theory of Linear Maps: Part II'
+  authors:
+  - Paul A. Ullrich
+  - Dharshi Devendran
+  - Hans Johansen
+  year: 2016
+  venue: Monthly Weather Review
+  license: free-to-read
+  license_source: 'exa-agent-1: free PDF found, license not stated'
+  topics:
+  - remapping
+  pdf_url: https://journals.ametsoc.org/downloadpdf/view/journals/mwre/144/4/mwr-d-15-0301.1.pdf
+  landing_url: https://doi.org/10.1175/MWR-D-15-0301.1
+  found_by: exa-agent-1
+- doi: 10.1002/2017jc013365
+  title: Effects of Model Resolution and Ocean Mixing on Forced Ice-Ocean Physical and Biogeochemical Simulations
+    Using Global and Regional System Models
+  authors:
+  - Meibing Jin
+  - Clara J. Deal
+  - Wieslaw Maslowski
+  year: 2017
+  venue: 'Journal of Geophysical Research: Oceans'
+  license: free-to-read
+  license_source: 'exa-agent-1: free PDF found, license not stated'
+  topics:
+  - MPAS-Ocean
+  - biogeochemistry
+  pdf_url: https://agupubs.onlinelibrary.wiley.com/doi/pdfdirect/10.1002/2017JC013365
+  landing_url: https://doi.org/10.1002/2017jc013365
+  found_by: exa-agent-1
+- doi: 10.1002/2017ms000916
+  title: 'LIVVkit: An extensible, python‐based, land ice verification and validation toolkit for ice sheet models'
+  authors:
+  - Joseph H. Kennedy
+  - Andrew R. Bennett
+  - Katherine J. Evans
+  - Stephen Price
+  - Matthew Hoffman
+  - William H. Lipscomb
+  - Jeremy Fyke
+  - Lauren Vargo
+  - Adrianna Boghozian
+  - Matthew Norman
+  - Patrick H. Worley
+  year: 2017
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - ELM land
+  - MALI land ice
+  - testing/reproducibility
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdf/10.1002/2017MS000916
+  landing_url: https://doi.org/10.1002/2017MS000916
+  osti_id: '1352451'
+  found_by: exa-agent-2
+- doi: 10.1002/2017ms000962
+  title: The Impact of Parametric Uncertainties on Biogeochemistry in the E3SM Land Model
+  authors:
+  - Daniel M. Ricciuto
+  - Khachik Sargsyan
+  - Peter E. Thornton
+  year: 2017
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - ELM land
+  - biogeochemistry
+  pdf_url: https://agupubs.onlinelibrary.wiley.com/doi/pdfdirect/10.1002/2017MS000962
+  landing_url: https://doi.org/10.1002/2017ms000962
+  found_by: exa-agent-1
+- doi: 10.1007/s00382-017-3803-x
+  title: The atmospheric hydrologic cycle in the ACME v0.3 model
+  authors:
+  - Christopher Ryutaro Terai
+  - Peter Caldwell
+  - Stephen A. Klein
+  year: 2017
+  venue: Climate Dynamics
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - EAM atmosphere
+  - water cycle
+  landing_url: https://doi.org/10.1007/s00382-017-3803-x
+  found_by: exa-agent-1
+- doi: 10.1002/2017ms001134
+  title: Calibration of the E3SM Land Model Using Surrogate-Based Global Optimization
+  authors:
+  - Dan Lu
+  - Daniel M. Ricciuto
+  - Miroslav Stoyanov
+  year: 2018
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - ELM land
+  - ML/AI
+  pdf_url: https://agupubs.onlinelibrary.wiley.com/doi/pdfdirect/10.1002/2017MS001134
+  landing_url: https://doi.org/10.1002/2017MS001134
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-11-4085-2018
+  title: Development and evaluation of a variably saturated flow model in the global E3SM Land Model (ELM) version
+    1.0
+  authors:
+  - Gautam Bisht
+  - William J. Riley
+  - Glenn E. Hammond
+  year: 2018
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - ELM land
+  pdf_url: https://gmd.copernicus.org/articles/11/4085/2018/gmd-11-4085-2018.pdf
+  landing_url: https://gmd.copernicus.org/articles/11/4085/2018/
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-11-3747-2018
+  title: 'MPAS-Albany Land Ice (MALI): a variable-resolution ice sheet model for Earth system modeling using Voronoi
+    grids'
+  authors:
+  - Matthew J. Hoffman
+  - Mauro Perego
+  - Stephen F. Price
+  year: 2018
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - ELM land
+  - MALI land ice
+  pdf_url: https://gmd.copernicus.org/articles/11/3747/2018/gmd-11-3747-2018.pdf
+  landing_url: https://gmd.copernicus.org/articles/11/3747/2018/
+  found_by: exa-agent-1
+- doi: 10.1029/2018jd028927
+  title: Parametric Sensitivity and Uncertainty Quantification in the Version 1 of E3SM Atmosphere Model Based on
+    Short Perturbed Parameter Ensemble Simulations
+  authors:
+  - Yun Qian
+  - Hui Wan
+  - Ben Yang
+  year: 2018
+  venue: 'Journal of Geophysical Research: Atmospheres'
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - water cycle
+  landing_url: https://doi.org/10.1029/2018jd028927
+  osti_id: '1484410'
+  found_by: exa-agent-1
+- doi: 10.1029/2018ms001350
+  title: Understanding Cloud and Convective Characteristics in Version 1 of the E3SM Atmosphere Model
+  authors:
+  - Shaocheng Xie
+  - Wuyin Lin
+  - Philip John Rasch
+  year: 2018
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - water cycle
+  pdf_url: https://agupubs.onlinelibrary.wiley.com/doi/pdfdirect/10.1029/2018MS001350
+  landing_url: https://doi.org/10.1029/2018ms001350
+  found_by: exa-agent-1
+- doi: 10.1029/2019ms001629
+  title: An Overview of the Atmospheric Component of the Energy Exascale Earth System Model
+  authors:
+  - Philip John Rasch
+  - Shaocheng Xie
+  - Po-Lun Ma
+  year: 2019
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - model overview
+  landing_url: https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2019MS001629
+  found_by: exa-agent-1
+- doi: 10.1029/2018ms001373
+  title: An evaluation of the ocean and sea ice climate of E3SM using MPAS and interannual CORE-II forcing
+  authors:
+  - Mark R. Petersen
+  - Xylar S. Asay-Davis
+  - Anne S. Berres
+  year: 2019
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - MPAS-Ocean
+  - MPAS-Seaice
+  pdf_url: https://www.osti.gov/servlets/purl/1508547
+  landing_url: https://doi.org/10.1029/2018MS001373
+  osti_id: '1508547'
+  found_by: exa-agent-1
+- doi: 10.1177/1094342019839124
+  title: Computational reproducibility of scientific workflows at extreme scales
+  authors:
+  - Line Catherine Pouchard
+  - Sterling Baldwin
+  - Todd Elsethagen
+  - Shantenu Jha
+  - Bibi Raju
+  - Eric Stephan
+  - Li Tang
+  - Kerstin Kleese van Dam
+  year: 2019
+  venue: The International Journal of High Performance Computing Applications
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - testing/reproducibility
+  landing_url: https://doi.org/10.1177/1094342019839124
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-12-1601-2019
+  title: Evaluating the E3SM land model version 0 (ELMv0) at a temperate forest site using flux and soil water measurements
+  authors:
+  - Junyi Liang
+  - Gangsheng Wang
+  - Daniel M. Ricciuto
+  year: 2019
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - ELM land
+  pdf_url: https://gmd.copernicus.org/articles/12/1601/2019/gmd-12-1601-2019.pdf
+  landing_url: https://gmd.copernicus.org/articles/12/1601/2019/
+  found_by: exa-agent-1
+- doi: 10.1029/2018ms001562
+  title: Evaluation of Clouds in Version 1 of the E3SM Atmosphere Model With Satellite Simulators
+  authors:
+  - Yuying Zhang
+  - Shaocheng Xie
+  - Wuyin Lin
+  year: 2019
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - water cycle
+  pdf_url: https://agupubs.onlinelibrary.wiley.com/doi/pdfdirect/10.1029/2018MS001562
+  landing_url: https://doi.org/10.1029/2018ms001562
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-12-1423-2019
+  title: 'HOMMEXX 1.0: a performance-portable atmospheric dynamical core for the Energy Exascale Earth System Model'
+  authors:
+  - Luca Bertagna
+  - Michael Deakin
+  - Oksana Guba
+  year: 2019
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - HPC performance
+  - HOMME dycore
+  - EAM atmosphere
+  pdf_url: https://gmd.copernicus.org/articles/12/1423/2019/gmd-12-1423-2019.pdf
+  landing_url: https://gmd.copernicus.org/articles/12/1423/2019/
+  found_by: exa-agent-1
+- doi: 10.1029/2019ms001702
+  title: Improved Diurnal Cycle of Precipitation in E3SM With a Revised Convective Triggering Function
+  authors:
+  - Shaocheng Xie
+  - Yi-Chi Wang
+  - Wuyin Lin
+  year: 2019
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - water cycle
+  landing_url: https://doi.org/10.1029/2019ms001702
+  osti_id: '1560189'
+  found_by: exa-agent-1
+- doi: 10.1177/1094342019837341
+  title: Ongoing solution reproducibility of earth system models as they progress toward exascale computing
+  authors:
+  - Salil Mahajan
+  - Katherine J. Evans
+  - Joseph H. Kennedy
+  year: 2019
+  venue: The International Journal of High Performance Computing Applications
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - testing/reproducibility
+  landing_url: https://doi.org/10.1177/1094342019837341
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-12-2679-2019
+  title: Regionally refined test bed in E3SM atmosphere model version 1 (EAMv1) and applications for high-resolution
+    modeling
+  authors:
+  - Qi Tang
+  - Stephen A. Klein
+  - Shaocheng Xie
+  year: 2019
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - regional refinement
+  landing_url: https://gmd.copernicus.org/articles/12/2679/2019/
+  found_by: exa-agent-1
+- doi: 10.1029/2018ms001571
+  title: 'Representing Nitrogen, Phosphorus, and Carbon Interactions in the E3SM Land Model: Development and Global
+    Benchmarking'
+  authors:
+  - Qing Zhu
+  - William J. Riley
+  - Jinyun Tang
+  year: 2019
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - ELM land
+  - biogeochemistry
+  pdf_url: https://www.osti.gov/servlets/purl/1557489
+  landing_url: https://doi.org/10.1029/2018MS001571
+  osti_id: '1557489'
+  found_by: exa-agent-1
+- doi: 10.1029/2019ms001870
+  title: 'The DOE E3SM Coupled Model Version 1: Description and Results at High Resolution'
+  authors:
+  - Peter M. Caldwell
+  - Azamat Mametjanov
+  - Qi Tang
+  year: 2019
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - coupling
+  landing_url: https://doi.org/10.1029/2019MS001870
+  osti_id: '1581236'
+  found_by: exa-agent-1
+- doi: 10.1029/2018ms001603
+  title: 'The DOE E3SM Coupled Model Version 1: Overview and Evaluation at Standard Resolution'
+  authors:
+  - Jean-Christophe Golaz
+  - Peter M. Caldwell
+  - Luke P. Van Roekel
+  year: 2019
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - coupling
+  - EAM atmosphere
+  - ELM land
+  - MPAS-Ocean
+  - MPAS-Seaice
+  - MOSART river
+  - model overview
+  landing_url: https://doi.org/10.1029/2018MS001603
+  osti_id: '1526209'
+  found_by: exa-agent-1
+- doi: 10.1109/sc41405.2020.00096
+  title: A Performance-Portable Nonhydrostatic Atmospheric Dycore for the Energy Exascale Earth System Model Running
+    at Cloud-Resolving Resolutions
+  authors:
+  - Luca Bertagna
+  - Oksana Guba
+  - Mark A. Taylor
+  year: 2020
+  venue: International Conference for High Performance Computing, Networking, Storage and Analysis (SC)
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  - HOMME dycore
+  - EAM atmosphere
+  pdf_url: https://www.osti.gov/servlets/purl/1818055
+  landing_url: https://doi.org/10.1109/sc41405.2020.00096
+  osti_id: '1818055'
+  found_by: exa-agent-1
+- doi: 10.1029/2019ms001982
+  title: 'Improving Time Step Convergence in an Atmosphere Model With Simplified Physics: The Impacts of Closure
+    Assumption and Process Coupling'
+  authors:
+  - Hui Wan
+  - Carol S. Woodward
+  - Shixuan Zhang
+  - Christopher J. Vogl
+  - Panos Stinis
+  - David J. Gardner
+  - Philip J. Rasch
+  - Xubin Zeng
+  - Vincent E. Larson
+  - Balwinder Singh
+  year: 2020
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - coupling
+  - EAM atmosphere
+  - testing/reproducibility
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdf/10.1029/2019MS001982
+  landing_url: https://doi.org/10.1029/2019MS001982
+  osti_id: '1706688'
+  found_by: exa-agent-2
+- doi: 10.1029/2019ms001974
+  title: 'Improving Time Step Convergence in an Atmosphere Model With Simplified Physics: Using Mathematical Rigor
+    to Avoid Nonphysical Behavior in a Parameterization'
+  authors:
+  - Christopher J. Vogl
+  - Hui Wan
+  - Shixuan Zhang
+  - Carol S. Woodward
+  - Panos Stinis
+  year: 2020
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - testing/reproducibility
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdf/10.1029/2019MS001974
+  landing_url: https://doi.org/10.1029/2019MS001974
+  osti_id: '1686225'
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-13-2355-2020
+  title: 'Improving climate model coupling through a complete mesh representation: a case study with E3SM (v1) and
+    MOAB (v5.x)'
+  authors:
+  - Vijay S. Mahadevan
+  - Iulian Grindeanu
+  - Robert Jacob
+  year: 2020
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - MOAB
+  - remapping
+  - coupling
+  pdf_url: https://gmd.copernicus.org/articles/13/2355/2020/gmd-13-2355-2020.pdf
+  landing_url: https://gmd.copernicus.org/articles/13/2355/2020/
+  found_by: exa-agent-1
+- doi: 10.1029/2019ms001863
+  title: Initial Results From the Super-Parameterized E3SM
+  authors:
+  - W. M. Hannah
+  - C. R. Jones
+  - B. R. Hillman
+  year: 2020
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - water cycle
+  landing_url: https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2019MS001863
+  osti_id: '1599174'
+  found_by: exa-agent-1
+- doi: 10.1029/2019ms001848
+  title: MPAS-Ocean Simulation Quality for Variable-Resolution North American Coastal Meshes
+  authors:
+  - Kristin E. Hoch
+  - Mark R. Petersen
+  - Steven R. Brus
+  - Darren Engwirda
+  - Andrew F. Roberts
+  - Kevin L. Rosa
+  - Phillip J. Wolfram
+  year: 2020
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - MPAS-Ocean
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdf/10.1029/2019MS001848
+  landing_url: https://doi.org/10.1029/2019MS001848
+  found_by: exa-agent-2
+- doi: 10.1029/2020ms002080
+  title: Performance and Accuracy Implications of Parallel Split Physics-Dynamics Coupling in the Energy Exascale
+    Earth System Atmosphere Model
+  authors:
+  - Aaron S. Donahue
+  - Peter M. Caldwell
+  year: 2020
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - coupling
+  - HPC performance
+  - EAM atmosphere
+  landing_url: https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2020MS002080
+  osti_id: '1668511'
+  found_by: exa-agent-1
+- title: Performance-portability progress for the ultra-high resolution non-hydrostatic atmosphere model in E3SM
+  authors:
+  - Luca Bertagna
+  - Oksana Guba
+  - J. Foucar
+  - A. Bradley
+  - Mark A. Taylor
+  - Andrew G. Salinger
+  year: 2020
+  venue: DOE/OSTI conference presentation
+  license: doe-public-access
+  license_source: OSTI DOE report
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  - EAM atmosphere
+  pdf_url: https://www.osti.gov/servlets/purl/1822651
+  landing_url: https://www.osti.gov/servlets/purl/1822651
+  osti_id: '1822651'
+  found_by: exa-agent-2
+- doi: 10.1029/2019ms001766
+  title: 'The DOE E3SM v1.1 Biogeochemistry Configuration: Description and Simulated Ecosystem-Climate Responses
+    to Historical Changes in Forcing'
+  authors:
+  - S. M. Burrows
+  - M. Maltrud
+  - X. Yang
+  year: 2020
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc
+  license_source: crossref
+  topics:
+  - ELM land
+  - MPAS-Ocean
+  - MPAS-Seaice
+  - biogeochemistry
+  pdf_url: https://www.greenbackacres.com/~forrest/pubs/papers/Burrows_JAMES_20200901.pdf
+  landing_url: https://doi.org/10.1029/2019MS001766
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-13-4443-2020
+  title: The E3SM version 1 single-column model
+  authors:
+  - Peter A. Bogenschutz
+  - Shuaiqi Tang
+  - Peter M. Caldwell
+  year: 2020
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  pdf_url: https://gmd.copernicus.org/articles/13/4443/2020/gmd-13-4443-2020.pdf
+  landing_url: https://gmd.copernicus.org/articles/13/4443/2020/
+  found_by: exa-agent-1
+- doi: 10.1002/essoar.10505146.1
+  title: The Role of Process Coupling in the Time Step Sensitivity of E3SM's Microphysics
+  authors:
+  - Sean Patrick Santos
+  - Peter M. Caldwell
+  - Christopher S. Bretherton
+  year: 2020
+  venue: EarthArXiv preprint
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - coupling
+  - testing/reproducibility
+  landing_url: https://doi.org/10.1002/essoar.10505146.1
+  found_by: exa-agent-2
+- doi: 10.1029/2020ms002359
+  title: Cloud Process Coupling and Time Integration in the E3SM Atmosphere Model
+  authors:
+  - Sean Patrick Santos
+  - Peter M. Caldwell
+  - Christopher S. Bretherton
+  year: 2021
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - coupling
+  - EAM atmosphere
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdf/10.1029/2020MS002359
+  landing_url: https://doi.org/10.1029/2020MS002359
+  osti_id: '1783382'
+  found_by: exa-agent-2
+- doi: 10.1029/2021ms002544
+  title: Convection‐Permitting Simulations With the E3SM Global Atmosphere Model
+  authors:
+  - P. M. Caldwell
+  - C. R. Terai
+  - B. Hillman
+  - N. D. Keen
+  - P. Bogenschutz
+  - W. Lin
+  - H. Beydoun
+  - M. Taylor
+  - L. Bertagna
+  - A. M. Bradley
+  - T. C. Clevenger
+  - A. S. Donahue
+  - C. Eldred
+  - J. Foucar
+  - J.-C. Golaz
+  - O. Guba
+  - R. Jacob
+  - J. Johnson
+  - J. Krishna
+  - W. Liu
+  - K. Pressel
+  - A. G. Salinger
+  - B. Singh
+  - A. Steyer
+  - P. Ullrich
+  - D. Wu
+  - X. Yuan
+  - J. Shpund
+  - H.-Y. Ma
+  - C. S. Zender
+  year: 2021
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - parallel I/O
+  - EAM atmosphere
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdf/10.1029/2021MS002544
+  landing_url: https://doi.org/10.1029/2021MS002544
+  osti_id: '1832776'
+  found_by: exa-agent-2
+- doi: 10.1109/tpds.2021.3097283
+  title: 'Kokkos 3: Programming Model Extensions for the Exascale Era'
+  authors:
+  - Christian Robert Trott
+  - Damien Lebrun-Grandié
+  - Daniel Arndt
+  year: 2021
+  venue: IEEE Transactions on Parallel and Distributed Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - Kokkos/GPU
+  pdf_url: https://www.osti.gov/servlets/purl/1867786
+  landing_url: https://doi.org/10.1109/tpds.2021.3097283
+  osti_id: '1867786'
+  found_by: exa-agent-1
+- doi: 10.1029/2021ms002660
+  title: Mesoscale Convective Systems in a Superparameterized E3SM Simulation at High Resolution
+  authors:
+  - Guangxing Lin
+  - C. R. Jones
+  - Lai-Yung Ruby Leung
+  year: 2021
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc
+  license_source: crossref
+  topics:
+  - water cycle
+  landing_url: https://doi.org/10.1029/2021ms002660
+  osti_id: '1845382'
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-14-1921-2021
+  title: Quantifying and attributing time step sensitivities in present-day climate simulations conducted with EAMv1
+  authors:
+  - Hui Wan
+  - Shixuan Zhang
+  - Philip John Rasch
+  - Vincent E. Larson
+  - Xubin Zeng
+  - Huiping Yan
+  year: 2021
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - testing/reproducibility
+  pdf_url: https://gmd.copernicus.org/articles/14/1921/2021/gmd-14-1921-2021.pdf
+  landing_url: https://doi.org/10.5194/gmd-14-1921-2021
+  found_by: exa-agent-2
+- doi: 10.1109/mcse.2021.3098509
+  title: 'The Kokkos EcoSystem: Comprehensive Performance Portability for High Performance Computing'
+  authors:
+  - Christian Robert Trott
+  - Luc Berger‐Vergiat
+  - David Poliakoff
+  year: 2021
+  venue: Computing in Science & Engineering
+  license: public-domain
+  license_source: crossref
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  pdf_url: https://www.osti.gov/pages/servlets/purl/1817719
+  landing_url: https://doi.org/10.1109/mcse.2021.3098509
+  osti_id: '1817719'
+  found_by: exa-agent-1
+- doi: 10.1177/10943420211027539
+  title: Unprecedented cloud resolution in a GPU-enabled full-physics atmospheric climate simulation on OLCF’s Summit
+    supercomputer
+  authors:
+  - Matthew Ross Norman
+  - David Craig Bader
+  - Christopher Eldred
+  year: 2021
+  venue: The International Journal of High Performance Computing Applications
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - Kokkos/GPU
+  - EAM atmosphere
+  landing_url: https://doi.org/10.1177/10943420211027539
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-15-3133-2022
+  title: An evaluation of the E3SMv1 Arctic ocean and sea-ice regionally refined model
+  authors:
+  - Milena Veneziani
+  - Wieslaw Maslowski
+  - Younjoo J. Lee
+  year: 2022
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - MPAS-Ocean
+  - MPAS-Seaice
+  - regional refinement
+  pdf_url: https://gmd.copernicus.org/articles/15/3133/2022/gmd-15-3133-2022.pdf
+  landing_url: https://gmd.copernicus.org/articles/15/3133/2022/
+  found_by: exa-agent-1
+- doi: 10.2172/2003548
+  title: Automated machine learning for E3SM Atmosphere surrogate modeling.
+  authors:
+  - Kamaljit Chowdhary
+  year: 2022
+  venue: DOE technical report
+  license: doe-public-access
+  license_source: OSTI DOE report
+  topics:
+  - EAM atmosphere
+  - ML/AI
+  pdf_url: https://www.osti.gov/servlets/purl/2003548
+  landing_url: https://www.osti.gov/biblio/2003548
+  osti_id: '2003548'
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-15-1899-2022
+  title: Building a machine learning surrogate model for wildfire activities within a global Earth system model
+  authors:
+  - Qing Zhu
+  - Fa Li
+  - W. J. Riley
+  - Li Xu
+  - Lei Zhao
+  - Kunxiaojia Yuan
+  - Huayi Wu
+  - Jianya Gong
+  - James T. Randerson
+  year: 2022
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - ELM land
+  - ML/AI
+  pdf_url: https://gmd.copernicus.org/articles/15/1899/2022/gmd-15-1899-2022.pdf
+  landing_url: https://doi.org/10.5194/gmd-15-1899-2022
+  found_by: exa-agent-2
+- doi: 10.1029/2022jd037100
+  title: 'Cloud Phase Simulation at High Latitudes in EAMv2: Evaluation Using CALIPSO Observations and Comparison
+    With EAMv1'
+  authors:
+  - Meng Zhang
+  - Shaocheng Xie
+  - Xiaohong Liu
+  - Wuyin Lin
+  - Xue Zheng
+  - Jean-Christophe Golaz
+  - Yuying Zhang
+  year: 2022
+  venue: 'Journal of Geophysical Research: Atmospheres'
+  license: doe-public-access
+  license_source: OSTI accepted manuscript (publisher copy not openly licensed)
+  topics:
+  - EAM atmosphere
+  pdf_url: https://www.osti.gov/servlets/purl/1895300
+  landing_url: https://doi.org/10.1029/2022JD037100
+  osti_id: '1895300'
+  found_by: exa-agent-2
+- doi: 10.1029/2021ms002772
+  title: Development of Land-River Two-Way Hydrologic Coupling for Floodplain Inundation in the Energy Exascale
+    Earth System Model
+  authors:
+  - Donghui Xu
+  - Gautam Bisht
+  - Tian Zhou
+  year: 2022
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - coupling
+  - ELM land
+  - MOSART river
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdfdirect/10.1029/2021MS002772
+  landing_url: https://doi.org/10.1029/2021MS002772
+  found_by: exa-agent-1
+- doi: 10.2172/2005339
+  title: Experiences with Kokkos in E3SM
+  authors:
+  - Luca Bertagna
+  year: 2022
+  venue: DOE/OSTI presentation
+  license: doe-public-access
+  license_source: OSTI DOE report
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  pdf_url: https://www.osti.gov/servlets/purl/2005339
+  landing_url: https://osti.gov/biblio/2005339
+  osti_id: '2005339'
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-15-3721-2022
+  title: 'MPAS-Seaice (v1.0.0): sea-ice dynamics on unstructured Voronoi meshes'
+  authors:
+  - Adrian K. Turner
+  - William H. Lipscomb
+  - Elizabeth C. Hunke
+  year: 2022
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - MPAS-Seaice
+  landing_url: https://gmd.copernicus.org/articles/15/3721/2022/
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-15-6601-2022
+  title: Metrics for Intercomparison of Remapping Algorithms (MIRA) protocol applied to Earth system models
+  authors:
+  - Vijay S. Mahadevan
+  - Jorge E. Guerra
+  - Xiangmin Jiao
+  year: 2022
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - remapping
+  - testing/reproducibility
+  pdf_url: https://gmd.copernicus.org/articles/15/6601/2022/gmd-15-6601-2022.pdf
+  landing_url: https://gmd.copernicus.org/articles/15/6601/2022/
+  found_by: exa-agent-1
+- doi: 10.1029/2021ms002603
+  title: Modeling the Joint Effects of Vegetation Characteristics and Soil Properties on Ecosystem Dynamics in a
+    Panama Tropical Forest
+  authors:
+  - Yanyan Cheng
+  - L. Ruby Leung
+  - Maoyi Huang
+  - Charles Koven
+  - Matteo Detto
+  - Ryan Knox
+  - Gautam Bisht
+  - Mario Bretfeld
+  - Rosie A. Fisher
+  year: 2022
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - ELM land
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdf/10.1029/2021MS002603
+  landing_url: https://doi.org/10.1029/2021MS002603
+  osti_id: '1839467'
+  found_by: exa-agent-2
+- doi: 10.1109/waccpd56842.2022.00010
+  title: 'SPEL: Software tool for Porting E3SM Land Model with OpenACC in a Function Unit Test Framework'
+  authors:
+  - Peter Schwartz
+  - Dali Wang
+  - Fengming Yuan
+  - Peter Thornton
+  year: 2022
+  venue: 2022 Workshop on Accelerator Programming Using Directives (WACCPD)
+  license: free-to-read
+  license_source: 'exa-agent-2: free PDF found, license not stated'
+  topics:
+  - Kokkos/GPU
+  - ELM land
+  pdf_url: http://xplorestaging.ieee.org/ielx7/10029346/10029455/10029551.pdf?arnumber=10029551
+  landing_url: https://doi.org/10.1109/WACCPD56842.2022.00010
+  found_by: exa-agent-2
+- doi: 10.1029/2022ms003156
+  title: 'The DOE E3SM Model Version 2: Overview of the Physical Model and Initial Model Evaluation'
+  authors:
+  - Jean-Christophe Golaz
+  - Luke P. Van Roekel
+  - Xue Zheng
+  year: 2022
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - ELM land
+  - MPAS-Ocean
+  - MPAS-Seaice
+  - MOSART river
+  - model overview
+  pdf_url: https://escholarship.org/content/qt5bp395w8/qt5bp395w8.pdf
+  landing_url: https://doi.org/10.1029/2022MS003156
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-15-9031-2022
+  title: 'The E3SM Diagnostics Package (E3SM Diags v2.7): a Python-based diagnostics package for Earth system model
+    evaluation'
+  authors:
+  - Chengzhu Zhang
+  - Jean-Christophe Golaz
+  - Ryan Forsyth
+  year: 2022
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - diagnostics
+  pdf_url: https://gmd.copernicus.org/articles/15/9031/2022/gmd-15-9031-2022.pdf
+  landing_url: https://gmd.copernicus.org/articles/15/9031/2022/
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-16-4017-2023
+  title: A machine learning approach targeting parameter estimation for plant functional type coexistence modeling
+    using ELM-FATES (v2.0)
+  authors:
+  - Lingcheng Li
+  - Yilin Fang
+  - Zhonghua Zheng
+  - Mingjie Shi
+  - Marcos Longo
+  - Charles D. Koven
+  - Jennifer A. Holm
+  - Rosie A. Fisher
+  - Nate G. McDowell
+  - Jeffrey Quintin Chambers
+  - Lai-Yung Ruby Leung
+  year: 2023
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - ELM land
+  - ML/AI
+  pdf_url: https://gmd.copernicus.org/articles/16/4017/2023/gmd-16-4017-2023.pdf
+  landing_url: https://doi.org/10.5194/gmd-16-4017-2023
+  found_by: exa-agent-2
+- doi: 10.2172/1963614
+  title: Accelerator Performance Tuning for E3SM
+  authors:
+  - Philip W. Jones
+  year: 2023
+  venue: DOE/OSTI report
+  license: doe-public-access
+  license_source: OSTI DOE report
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  pdf_url: https://www.osti.gov/servlets/purl/1963614
+  landing_url: https://doi.org/10.2172/1963614
+  osti_id: '1963614'
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-16-1297-2023
+  title: 'Barotropic tides in MPAS-Ocean (E3SM V2): impact of ice shelf cavities'
+  authors:
+  - Nairita Pal
+  - Kristin Nicole Barton
+  - Mark Petersen
+  - Steven Brus
+  - Darren Engwirda
+  - Brian K. Arbic
+  - Andrew Roberts
+  - Joannes J. Westerink
+  - Damrongsak Wirasaet
+  year: 2023
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - MPAS-Ocean
+  pdf_url: http://deepblue.lib.umich.edu/bitstream/2027.42/175851/1/gmd-16-1297-2023_Pal_etal_BarotropicTides_and_IceShelves.pdf
+  landing_url: https://doi.org/10.5194/gmd-16-1297-2023
+  found_by: exa-agent-2
+- doi: 10.1029/2022ms003490
+  title: Evaluating the Water Cycle Over CONUS at the Watershed Scale for the Energy Exascale Earth System Model
+    Version 1 (E3SMv1) Across Resolutions
+  authors:
+  - Bryce E. Harrop
+  - Karthik Balaguru
+  - Jean-Christophe Golaz
+  year: 2023
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - water cycle
+  landing_url: https://doi.org/10.1029/2022ms003490
+  osti_id: '2222518'
+  found_by: exa-agent-1
+- doi: 10.5194/bg-20-2813-2023
+  title: Global evaluation of terrestrial biogeochemistry in the Energy Exascale Earth System Model (E3SM) and the
+    role of the phosphorus cycle in the historical terrestrial carbon balance
+  authors:
+  - Xiaojuan Yang
+  - Peter E. Thornton
+  - Daniel M. Ricciuto
+  year: 2023
+  venue: Biogeosciences
+  license: cc-by
+  license_source: crossref
+  topics:
+  - biogeochemistry
+  landing_url: https://doi.org/10.5194/bg-20-2813-2023
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-16-1909-2023
+  title: Improving the representation of shallow cumulus convection with the simplified-higher-order-closure–mass-flux
+    (SHOC+MF v1.0) approach
+  authors:
+  - Maria J. Chinita
+  - Mikael Witte
+  - Marcin J. Kurowski
+  - Joao Teixeira
+  - Kay Suselj
+  - Georgios Matheou
+  - Peter Bogenschutz
+  year: 2023
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  pdf_url: https://gmd.copernicus.org/articles/16/1909/2023/gmd-16-1909-2023.pdf
+  landing_url: https://gmd.copernicus.org/articles/16/1909/2023/
+  found_by: exa-agent-2
+- doi: 10.48550/arxiv.2312.02786
+  title: Machine Learning Driven Sensitivity Analysis of E3SM Land Model Parameters for Wetland Methane Emissions
+  authors:
+  - Sandeep Chinta
+  - Xiang Yu Gao
+  - Qing Zhu
+  year: 2023
+  venue: arXiv preprint
+  license: arxiv-nonexclusive
+  license_source: arXiv
+  topics:
+  - ELM land
+  - ML/AI
+  pdf_url: https://arxiv.org/pdf/2312.02786.pdf
+  landing_url: https://arxiv.org/abs/2312.02786
+  arxiv: '2312.02786'
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-16-1537-2023
+  title: Strategies for conservative and non-conservative monotone remapping on the sphere
+  authors:
+  - David H. Marsico
+  - Paul Aaron Ullrich
+  year: 2023
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - remapping
+  pdf_url: https://gmd.copernicus.org/articles/16/1537/2023/gmd-16-1537-2023.pdf
+  landing_url: https://doi.org/10.5194/gmd-16-1537-2023
+  found_by: exa-agent-2
+- doi: 10.1145/3581784.3627044
+  title: The Simple Cloud-Resolving E3SM Atmosphere Model Running on the Frontier Exascale System
+  authors:
+  - Mark Taylor
+  - Peter M. Caldwell
+  - Luca Bertagna
+  year: 2023
+  venue: 'SC ''23: Proceedings of the International Conference for High Performance Computing, Networking, Storage
+    and Analysis'
+  license: free-to-read
+  license_source: 'exa-agent-1: free PDF found, license not stated'
+  topics:
+  - Kokkos/GPU
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  pdf_url: https://dl.acm.org/doi/epdf/10.1145/3581784.3627044
+  landing_url: https://dl.acm.org/doi/10.1145/3581784.3627044
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-16-3953-2023
+  title: 'The fully coupled regionally refined model of E3SM version 2: overview of the atmosphere, land, and river
+    results'
+  authors:
+  - Qi Tang
+  - Jean-Christophe Golaz
+  - Luke P. Van Roekel
+  year: 2023
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - coupling
+  - EAM atmosphere
+  - ELM land
+  - MOSART river
+  - regional refinement
+  - water cycle
+  - model overview
+  - CMIP6/DECK
+  landing_url: https://doi.org/10.5194/gmd-16-3953-2023
+  found_by: exa-agent-1
+- doi: 10.1029/2024jh000136
+  title: Application of the AI2 Climate Emulator to E3SMv2's Global Atmosphere Model, With a Focus on Precipitation
+    Fidelity
+  authors:
+  - James P. C. Duncan
+  - Elynn Wu
+  - Jean-Christophe Golaz
+  - Peter M. Caldwell
+  - Oliver Watt-Meyer
+  - Spencer K. Clark
+  - Jeremy McGibbon
+  - Gideon Dresdner
+  - Karthik Kashinath
+  - Boris Bonev
+  - Michael S. Pritchard
+  - Christopher S. Bretherton
+  year: 2024
+  venue: 'Journal of Geophysical Research: Machine Learning and Computation'
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - ML/AI
+  pdf_url: https://agupubs.onlinelibrary.wiley.com/doi/pdf/10.1029/2024JH000136
+  landing_url: https://doi.org/10.1029/2024JH000136
+  osti_id: '2440891'
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-17-1327-2024
+  title: Assessing the sensitivity of aerosol mass budget and effective radiative forcing to horizontal grid spacing
+    in E3SMv1 using a regional refinement approach
+  authors:
+  - Jianfeng Li
+  - Kai Zhang
+  - Taufiq Hassan
+  year: 2024
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - regional refinement
+  - biogeochemistry
+  pdf_url: https://gmd.copernicus.org/articles/17/1327/2024/gmd-17-1327-2024.pdf
+  landing_url: https://doi.org/10.5194/gmd-17-1327-2024
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-17-7029-2024
+  title: Atmospheric-river-induced precipitation in California as simulated by the regionally refined Simple Convective
+    Resolving E3SM Atmosphere Model (SCREAM) Version 0
+  authors:
+  - Peter A. Bogenschutz
+  - Jishi Zhang
+  - Qi Tang
+  - Philip Cameron-Smith
+  year: 2024
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  - MOSART river
+  - regional refinement
+  pdf_url: https://gmd.copernicus.org/articles/17/7029/2024/gmd-17-7029-2024.pdf
+  landing_url: https://gmd.copernicus.org/articles/17/7029/2024/
+  found_by: exa-agent-2
+- doi: 10.1029/2023ms003961
+  title: Autocalibration of the E3SM Version 2 Atmosphere Model Using a PCA-Based Surrogate for Spatial Fields
+  authors:
+  - Drew Yarger
+  - Benjamin Moore Wagman
+  - Kenny Chowdhary
+  - Lyndsay Shand
+  year: 2024
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - ML/AI
+  pdf_url: https://agupubs.onlinelibrary.wiley.com/doi/pdf/10.1029/2023MS003961
+  landing_url: https://doi.org/10.1029/2023MS003961
+  osti_id: '2351028'
+  arxiv: '2308.06877'
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-17-143-2024
+  title: Development of inter-grid-cell lateral unsaturated and saturated flow model in the E3SM Land Model (v2.0)
+  authors:
+  - Han Qiu
+  - Gautam Bisht
+  - Lingcheng Li
+  year: 2024
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - ELM land
+  pdf_url: https://gmd.copernicus.org/articles/17/143/2024/gmd-17-143-2024.pdf
+  landing_url: https://gmd.copernicus.org/articles/17/143/2024/
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-2023-203
+  title: E3SM Chemistry Diagnostics Package (ChemDyg) Version 0.1.4
+  authors:
+  - Hsiang-He Lee
+  - Qi Tang
+  - Michael John Prather
+  year: 2024
+  venue: Geoscientific Model Development Discussions
+  license: cc-by
+  license_source: crossref
+  topics:
+  - diagnostics
+  landing_url: https://doi.org/10.5194/gmd-2023-203
+  found_by: exa-agent-1
+- doi: 10.1029/2023ms003679
+  title: Functionally Assembled Terrestrial Ecosystem Simulator (FATES) for Hurricane Disturbance and Recovery
+  authors:
+  - Mingjie Shi
+  - Michael Keller
+  - Barbara Bomfim
+  - Lingcheng Li
+  - Charlie Koven
+  - Lara Kueppers
+  - Ryan Knox
+  - Jessica Needham
+  - Shih‑Chieh Kao
+  - Peter E. Thornton
+  - Michele M. Thornton
+  - L. Ruby Leung
+  year: 2024
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - ELM land
+  pdf_url: https://agupubs.onlinelibrary.wiley.com/doi/pdf/10.1029/2023MS003679
+  landing_url: https://doi.org/10.1029/2023MS003679
+  osti_id: '2280508'
+  found_by: exa-agent-2
+- doi: 10.2172/2448297
+  title: 'Performance Results on CPU/GPU Exascale Architectures for OMEGA: The Ocean Model for E3SM Global Applications'
+  authors:
+  - Kieran K. Ringel
+  - USDOE National Nuclear Security Administration (NNSA)
+  - Mark Petersen
+  year: 2024
+  venue: OSTI technical report
+  license: doe-public-access
+  license_source: OSTI DOE report
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  - MPAS-Ocean
+  pdf_url: https://www.osti.gov/servlets/purl/2448297
+  landing_url: https://doi.org/10.2172/2448297
+  osti_id: '2448297'
+  found_by: exa-agent-1
+- doi: 10.1109/ipdpsw63119.2024.00069
+  title: 'Performance Versus Maintainability: A Case Study of Scream on Frontier'
+  authors:
+  - James B. White
+  year: 2024
+  venue: IEEE International Symposium on Parallel & Distributed Processing, Workshops and Phd Forum
+  license: unknown
+  license_source: 'crossref: no open license'
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  landing_url: https://doi.org/10.1109/ipdpsw63119.2024.00069
+  found_by: exa-agent-1
+- doi: 10.1002/eap.2967
+  title: Plant Responses to Elevated CO2 under Competing Hypotheses of Nitrogen and Phosphorus Limitations
+  authors:
+  - Qing Zhu
+  - William J. Riley
+  - Jinyun Tang
+  year: 2024
+  venue: Ecological Applications
+  license: cc-by-nc
+  license_source: crossref
+  topics:
+  - biogeochemistry
+  pdf_url: https://onlinelibrary.wiley.com/doi/pdfdirect/10.1002/eap.2967
+  landing_url: https://doi.org/10.1002/eap.2967
+  found_by: exa-agent-1
+- doi: 10.4236/jcc.2024.125007
+  title: Script-Based GPU-Ready ELM Development for Continuous Code Integration
+  authors:
+  - Peter Schwartz
+  - Dali Wang
+  - Fengming Yuan
+  - Peter E. Thornton
+  year: 2024
+  venue: Journal of Computer and Communications
+  license: cc-by
+  license_source: crossref
+  topics:
+  - Kokkos/GPU
+  - ELM land
+  - testing/reproducibility
+  pdf_url: https://scirp.org/pdf/jcc2024125_71732701.pdf
+  landing_url: https://doi.org/10.4236/jcc.2024.125007
+  found_by: exa-agent-2
+- doi: 10.1029/2024ms004314
+  title: To Exascale and Beyond—The Simple Cloud‐Resolving E3SM Atmosphere Model (SCREAM), a Performance Portable
+    Global Atmosphere Model for Cloud‐Resolving Scales
+  authors:
+  - Aaron Sheffield Donahue
+  - Peter Caldwell
+  - Luca Bertagna
+  year: 2024
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  landing_url: https://doi.org/10.1029/2024ms004314
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-17-169-2024
+  title: Understanding changes in cloud simulations from E3SM version 1 to version 2
+  authors:
+  - Yuying Zhang
+  - Shaocheng Xie
+  - Yi Qin
+  - Wuyin Lin
+  - Jean-Christophe Golaz
+  - Xue Zheng
+  - Po-Lun Ma
+  - Yun Qian
+  - Qi Tang
+  - Christopher R. Terai
+  - Meng Zhang
+  year: 2024
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  pdf_url: https://gmd.copernicus.org/articles/17/169/2024/gmd-17-169-2024.pdf
+  landing_url: https://gmd.copernicus.org/articles/17/169/2024/
+  found_by: exa-agent-2
+- doi: 10.1029/2024ms004726
+  title: 'E3SM‐Arctic: Regionally Refined Coupled Model for Advanced Understanding of Arctic Systems Interactions'
+  authors:
+  - Yiling Huo
+  - Hailong Wang
+  - Milena Veneziani
+  year: 2025
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by
+  license_source: crossref
+  topics:
+  - coupling
+  - regional refinement
+  - water cycle
+  landing_url: https://doi.org/10.1029/2024ms004726
+  osti_id: '3014012'
+  found_by: exa-agent-1
+- doi: 10.1029/2024ms004737
+  title: Evaluation of Flow Routing on the Unstructured Voronoi Meshes in Earth System Modeling
+  authors:
+  - Chang Liao
+  - Donghui Xu
+  - Matthew G. Cooper
+  year: 2025
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc
+  license_source: crossref
+  topics:
+  - MOSART river
+  pdf_url: http://changliao.github.io/files/2025/mpas_mosart2025.pdf
+  found_by: exa-agent-1
+- doi: 10.5194/egusphere-egu25-14629
+  title: New Coupling Capabilities in the Energy Exascale Earth System Model (E3SM)
+  authors:
+  - Robert Jacob
+  - Iulian Grindeanu
+  - Vijay S. Mahadevan
+  - Danqing Wu
+  year: 2025
+  venue: EGU General Assembly 2025 (EGUsphere conference abstract)
+  license: cc-by
+  license_source: crossref
+  topics:
+  - MOAB
+  - remapping
+  - coupling
+  landing_url: https://doi.org/10.5194/egusphere-egu25-14629
+  found_by: exa-agent-2
+- doi: 10.1109/ipdpsw66978.2025.00112
+  title: 'SCORPIO: A Parallel I/O library for Exascale Earth System Models'
+  authors:
+  - Jayesh Krishna
+  - Danqing Wu
+  - Robert Jacob
+  - Dmitry Ganyushin
+  year: 2025
+  venue: 2025 IEEE International Parallel and Distributed Processing Symposium Workshops (IPDPSW)
+  license: free-to-read
+  license_source: 'exa-agent-2: free PDF found, license not stated'
+  topics:
+  - parallel I/O
+  pdf_url: http://xplorestaging.ieee.org/ielx8/11105577/11105579/11105984.pdf?arnumber=11105984
+  landing_url: https://doi.org/10.1109/IPDPSW66978.2025.00112
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-18-1613-2025
+  title: 'The DOE E3SM version 2.1: overview and assessment of the impacts of parameterized ocean submesoscales'
+  authors:
+  - Katherine M. Smith
+  - Alice M. Barthel
+  - LeAnn M. Conlon
+  - Luke P. Van Roekel
+  - Anthony Bartoletti
+  - Jean-Christophe Golaz
+  - Chengzhu Zhang
+  - Carolyn Branecky Begeman
+  - James J. Benedict
+  - Gautam Bisht
+  - Yan Feng
+  - Walter Hannah
+  - Bryce E. Harrop
+  - Nicole Jeffery
+  - Wuyin Lin
+  - Po-Lun Ma
+  - Mathew E. Maltrud
+  - Mark R. Petersen
+  - Balwinder Singh
+  - Qi Tang
+  - Teklu Tesfa
+  - Jonathan D. Wolfe
+  - Shaocheng Xie
+  - Xue Zheng
+  - Karthik Balaguru
+  - Oluwayemi Garuba
+  - Peter Gleckler
+  - Aixue Hu
+  - Jiwoo Lee
+  - Ben Moore-Maley
+  - Ana C. Ordoñez
+  year: 2025
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - coupling
+  - MPAS-Ocean
+  - model overview
+  pdf_url: https://gmd.copernicus.org/articles/18/1613/2025/gmd-18-1613-2025.pdf
+  landing_url: https://gmd.copernicus.org/articles/18/1613/2025/
+  found_by: exa-agent-2
+- doi: 10.1029/2025ms005120
+  title: 'The Energy Exascale Earth System Model Version 3: 1. Overview of the Atmospheric Component'
+  authors:
+  - Shaocheng Xie
+  - Christopher R. Terai
+  - Hailong Wang
+  year: 2025
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  - model overview
+  landing_url: https://doi.org/10.1029/2025MS005120
+  osti_id: '2998654'
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-19-4763-2026
+  title: Applying corrective machine learning in the E3SM atmosphere model in C++ (EAMxx)
+  authors:
+  - Aaron S. Donahue
+  - Elynn Wu
+  - W. Andre Perkins
+  - Peter M. Caldwell
+  - Christopher S. Bretherton
+  - Finn Rebassoo
+  - Jean-Christophe Golaz
+  year: 2026
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  - ML/AI
+  landing_url: https://gmd.copernicus.org/articles/19/4763/2026/
+  found_by: exa-agent-2
+- doi: 10.5194/esd-17-23-2026
+  title: Enhanced climate reproducibility testing with false discovery rate correction
+  authors:
+  - Michael E. Kelleher
+  - Salil Mahajan
+  year: 2026
+  venue: Earth System Dynamics
+  license: cc-by
+  license_source: crossref
+  topics:
+  - testing/reproducibility
+  pdf_url: https://esd.copernicus.org/articles/17/23/2026/esd-17-23-2026.pdf
+  landing_url: https://doi.org/10.5194/esd-17-23-2026
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-19-1937-2026
+  title: 'Improving thermodynamic nudging in the E3SM Atmosphere Model version 2 (EAMv2): strategy and hindcast
+    skills on weather systems'
+  authors:
+  - Shixuan Zhang
+  - Lai-Yung Ruby Leung
+  - Bryce E. Harrop
+  - Aniruddha Bora
+  - George Em Karniadakis
+  - Khemraj Shukla
+  - Kai Zhang
+  year: 2026
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - EAM atmosphere
+  pdf_url: https://gmd.copernicus.org/articles/19/1937/2026/gmd-19-1937-2026.pdf
+  landing_url: https://doi.org/10.5194/gmd-19-1937-2026
+  found_by: exa-agent-2
+- doi: 10.5194/gmd-19-4513-2026
+  title: Simulation of wind and solar energy generation over California with E3SM SCREAM regionally refined models
+    at 3.25 km and 800 m resolutions
+  authors:
+  - Jishi Zhang
+  - Jean-Christophe Golaz
+  - Matthew Vincent Signorotti
+  - Hsiang-He Lee
+  - Peter Bogenschutz
+  - Minda Monteagudo
+  - Paul Aaron Ullrich
+  - Robert S. Arthur
+  - Stephen Po-Chedley
+  - Philip Cameron-Smith
+  - Jean-Paul Watson
+  year: 2026
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  - regional refinement
+  pdf_url: https://gmd.copernicus.org/articles/19/4513/2026/gmd-19-4513-2026.pdf
+  landing_url: https://gmd.copernicus.org/articles/19/4513/2026/
+  found_by: exa-agent-2
+- doi: 10.1029/2025ms005302
+  title: 'The Energy Exascale Earth System Model Version 3: 2. Overview of the Coupled System'
+  authors:
+  - Jean-Christophe Golaz
+  - Wuyin Lin
+  - Xue Zheng
+  year: 2026
+  venue: Journal of Advances in Modeling Earth Systems
+  license: cc-by-nc-nd
+  license_source: crossref
+  topics:
+  - coupling
+  - model overview
+  landing_url: https://doi.org/10.1029/2025MS005302
+  osti_id: '3064601'
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-19-3569-2026
+  title: 'The ocean model for E3SM global applications: Omega version 0.1.0 – a new high-performance computing code
+    for exascale architectures'
+  authors:
+  - Mark Petersen
+  - Xylar Asay-Davis
+  - Alice M. Barthel
+  year: 2026
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - Kokkos/GPU
+  - HPC performance
+  - MPAS-Ocean
+  pdf_url: https://gmd.copernicus.org/articles/19/3569/2026/gmd-19-3569-2026.pdf
+  landing_url: https://doi.org/10.5194/gmd-19-3569-2026
+  found_by: exa-agent-1
+- doi: 10.5194/gmd-19-795-2026
+  title: 'Zooming in: SCREAM at 100 m using regional refinement over the San Francisco Bay Area'
+  authors:
+  - Jishi Zhang
+  - Peter Bogenschutz
+  - Mark Taylor
+  - Philip Cameron-Smith
+  year: 2026
+  venue: Geoscientific Model Development
+  license: cc-by
+  license_source: crossref
+  topics:
+  - SCREAM/EAMxx
+  - EAM atmosphere
+  - regional refinement
+  pdf_url: https://gmd.copernicus.org/articles/19/795/2026/gmd-19-795-2026.pdf
+  landing_url: https://gmd.copernicus.org/articles/19/795/2026/
+  found_by: exa-agent-2

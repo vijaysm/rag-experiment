@@ -122,19 +122,33 @@ kb ingest --embed
 ## Adding sources
 
 * **Publications** (`type: publications` sources `e3sm-papers`, `moab-papers`):
-  Google Scholar has no API and its terms forbid automated crawling, so the
-  catalog is built from [OpenAlex](https://openalex.org), which indexes the same
-  literature with DOIs, abstracts and open-access PDF links:
+  the catalog starts from a curated, license-checked reference list,
+  `config/references/e3sm_open_access.yaml` (110 papers and reports on E3SM, its
+  components, MOAB, TempestRemap, MCT, PIO/SCORPIO, Kokkos, HOMME, MPAS, ELM;
+  every DOI resolved against Crossref). Google Scholar has no API and its terms
+  forbid crawling, so more papers come from [OpenAlex](https://openalex.org)
+  search and from BibTeX exports:
   ```bash
-  kb papers fetch --mailto you@anl.gov        # run the queries in each domain YAML
+  kb papers seed                              # load the curated reference list(s)
+  kb papers fetch --mailto you@anl.gov        # add OpenAlex search results (domain YAML queries)
   kb papers import-bib --bib scholar.bib      # add a Google Scholar / Zotero BibTeX export
-  kb papers pdfs                              # download open-access PDFs (optional)
-  kb papers list                              # print formatted citations
+  kb papers enrich --mailto you@anl.gov       # refresh licenses + OA links (Crossref, Unpaywall)
+  kb papers pdfs                              # download open PDFs (license tiers train,index)
+  kb papers texts --dir fulltext/             # or link already-extracted texts (<doi>.txt)
+  kb papers report                            # counts by license, PDFs, failures
+  kb papers export-bib --out refs.bib         # citable reference list
   kb ingest --only e3sm-papers moab-papers
+  kb eval eval/papers_seed.yaml
   ```
-  Each paper becomes a chunk with its citation and DOI; downloaded PDFs add one
-  chunk per page, cited as "Author et al. (year) ..., p.N". The catalog
-  (`data/publications/*.jsonl`) is plain JSONL you can review and edit.
+  **Licenses decide what is done with each paper** (`ingest/oa.py`): `train`
+  (CC BY, CC BY-SA, CC0, public domain) is indexed in full and may feed
+  fine-tuning; `index` (CC BY-NC/ND, arXiv, DOE public-access manuscripts on
+  OSTI, free-to-read) is indexed in full for cited retrieval but kept out of
+  training data by default; `metadata` (unknown) gets citation + abstract only.
+  PDF downloads try the publisher, OSTI, arXiv and Copernicus links in turn and
+  reject a PDF whose first page does not match the paper's title. Each paper
+  becomes a chunk with its citation, DOI and license; full texts add one chunk
+  per PDF page ("..., p.N") or per text block ("..., part N").
 * **Your own manuscripts/talks:** put PDFs / Markdown / text under
   `data/manuscripts/` and add `<file>.meta.yaml` (doi, title, authors, year,
   venue) so they cite properly; then `kb ingest --only manuscripts`.
@@ -170,18 +184,22 @@ kb ingest --embed
 ## Fine-tuning
 
 See `finetune/README.md`. `finetune/build_sft_dataset.py` turns the indexed
-facts into retrieval-aware (RAFT-style) training examples with citations.
+facts into retrieval-aware (RAFT-style) training examples with citations;
+`finetune/build_paper_corpus.py` turns license-cleared papers into
+continued-pretraining text, generated RAFT Q&A, and held-out paper eval questions.
 
 ## Layout
 
 ```
 config/domains/e3sm.yaml     E3SM repo, CIME facts, e3sm-papers, manuscripts
 config/domains/moab.yaml     MOAB repo, mbtempest/iMOAB facts, moab-papers
+config/references/           curated open-access reference lists (DOI, license, PDF links)
 src/kb_assistant/
   ingest/git_repo.py         docs, configs, code -> chunks with GitHub permalinks
   ingest/cime_xml.py         compsets, grids, machines, namelists -> exact facts
   ingest/source_facts.py     MOAB tool options (addOpt) and iMOAB API docs -> exact facts
-  ingest/publications.py     OpenAlex / BibTeX -> citable paper catalog -> chunks
+  ingest/publications.py     reference lists / OpenAlex / BibTeX -> citable catalog -> chunks
+  ingest/oa.py               licenses + tiers, Crossref / Unpaywall lookups, PDF link fallbacks
   ingest/local_docs.py       manuscripts (PDF per page, Markdown by section)
   ingest/confluence.py       Confluence REST -> Markdown snapshot -> chunks citing page URL/version
   chunking.py                heading-aware Markdown, Fortran/C++/Python unit splitting

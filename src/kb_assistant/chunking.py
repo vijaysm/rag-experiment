@@ -29,7 +29,8 @@ class Chunk:
     def cite(self) -> str:
         """Human-readable citation: the paper reference, or repo path + lines + version."""
         if self.meta.get("citation"):
-            page = f", p.{self.meta['page']}" if self.meta.get("page") else ""
+            page = (f", p.{self.meta['page']}" if self.meta.get("page")
+                    else f", part {self.meta['part']}" if self.meta.get("part") else "")
             return self.meta["citation"] + page
         lines = f" L{self.start_line}-{self.end_line}" if self.end_line > self.start_line else f" L{self.start_line}"
         ver = f" @ {self.version}" if self.version else ""

@@ -85,13 +85,17 @@ sources:
       - "**/Makefile"
     max_file_kb: 400
 
-  # Publications catalog built by `kb papers fetch` (OpenAlex search) and
-  # `kb papers import-bib --bib scholar.bib` (e.g. a Google Scholar export).
-  # One citable chunk per paper (abstract + DOI), plus pages of open-access PDFs.
+  # Publications catalog built from a curated, license-checked reference list
+  # (`kb papers seed`), OpenAlex search (`kb papers fetch`) and BibTeX
+  # (`kb papers import-bib --bib scholar.bib`, e.g. a Google Scholar export).
+  # One citable chunk per paper (abstract + DOI), plus full-text pages of
+  # open-access PDFs (`kb papers pdfs`) whose license tier is in fulltext_tiers.
   - name: e3sm-papers
     type: publications
     local_path: data/publications/e3sm.jsonl
     acl_group: public
+    references: [config/references/e3sm_open_access.yaml]
+    fulltext_tiers: [train, index]
     queries:
       - "E3SM"
       - "\"Energy Exascale Earth System Model\""
