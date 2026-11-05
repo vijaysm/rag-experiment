@@ -10,6 +10,7 @@ from .config import DomainConfig
 from .embeddings import Embedder
 from .ingest.cime_xml import ingest_structured
 from .ingest.confluence import ingest_confluence
+from .ingest.confluence_crawl import ingest_confluence_crawl
 from .ingest.docs_site import ingest_docs_site
 from .ingest.git_repo import ingest_git_repo, repo_revision
 from .ingest.local_docs import ingest_local_docs
@@ -24,6 +25,7 @@ CONNECTORS = {
     "publications": ingest_publications,
     "docs_site": ingest_docs_site,
     "confluence": ingest_confluence,
+    "confluence_crawl": ingest_confluence_crawl,
 }
 
 
@@ -41,8 +43,8 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
         if fn is None:
             log.warning("skipping %s: unknown source type %s", src.name, src.type)
             continue
-        # docs_site/confluence create their cache on crawl, so don't require pre-existing dir
-        if not src.local_path.exists() and src.type not in ("docs_site", "confluence"):
+        # docs_site/confluence_crawl create their cache on crawl, so don't require pre-existing dir
+        if not src.local_path.exists() and src.type not in ("docs_site", "confluence", "confluence_crawl"):
             log.warning("skipping %s: %s does not exist", src.name, src.local_path)
             if src.type != "git_repo":
                 # A removed catalog/folder must not leave stale, uncitable chunks behind.
@@ -83,7 +85,7 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
         n += store.add_chunks(batch)
         if src.type == "git_repo":
             version = repo_revision(src.local_path)[1]
-        elif src.type in ("docs_site", "confluence"):
+        elif src.type in ("docs_site", "confluence", "confluence_crawl"):
             version = time.strftime("%Y-%m-%d")
         else:
             version = ""

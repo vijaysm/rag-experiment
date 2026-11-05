@@ -11,7 +11,7 @@ import yaml
 @dataclass
 class SourceConfig:
     name: str
-    type: str  # git_repo | local_docs | publications | confluence
+    type: str  # git_repo | local_docs | publications | docs_site | confluence | confluence_crawl
     local_path: Path
     url: str = ""
     acl_group: str = "public"
@@ -45,7 +45,7 @@ def load_domain(path: str | Path, base_dir: str | Path | None = None) -> DomainC
     if not raw or "name" not in raw:
         raise ValueError(f"{path}: missing required field 'name'")
     base = Path(base_dir) if base_dir else Path.cwd()
-    valid_types = {"git_repo", "local_docs", "publications", "docs_site", "confluence"}
+    valid_types = {"git_repo", "local_docs", "publications", "docs_site", "confluence", "confluence_crawl"}
     sources = []
     for s in raw.get("sources", []):
         if "name" not in s or "type" not in s or "local_path" not in s:

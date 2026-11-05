@@ -31,6 +31,28 @@ sources:
       - "**/*.min.js"
     max_file_kb: 400
 
+  # E3SM public Confluence - Documentation space (DOC)
+  # https://e3sm.atlassian.net/wiki/spaces/DOC/overview
+  - name: e3sm-docs
+    type: confluence_crawl
+    url: https://e3sm.atlassian.net/wiki
+    local_path: data/cache/e3sm-docs
+    acl_group: public
+    spaces: ["DOC"]
+    max_pages: 800
+    # Auth optional for public spaces; set CONFLUENCE_TOKEN for private
+    # delay: 0.25  # politeness (default)
+
+  # E3SM public Confluence - Tutorials (ET)
+  # https://e3sm.atlassian.net/wiki/spaces/ET/overview
+  - name: e3sm-tutorials
+    type: confluence_crawl
+    url: https://e3sm.atlassian.net/wiki
+    local_path: data/cache/e3sm-tutorials
+    acl_group: public
+    spaces: ["ET"]
+    max_pages: 300
+
   # Publications catalog built by `kb papers fetch` (OpenAlex search) and
   # `kb papers import-bib --bib scholar.bib` (e.g. a Google Scholar export).
   # One citable chunk per paper (abstract + DOI), plus pages of open-access PDFs.
