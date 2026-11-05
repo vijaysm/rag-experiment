@@ -28,6 +28,8 @@ def templates(kind: str, key: str, d: dict):
     """Yield (question, answer-without-citation) pairs for one fact."""
     if kind == "compset":
         yield f"What is the long name of the {key} compset?", f"The {key} compset's long name is `{d['lname']}`."
+        # Paraphrase variant
+        yield f"Give the long name for compset {key}.", f"`{key}` expands to `{d['lname']}`."
     elif kind == "grid":
         g = d["grids"]
         comps = ", ".join(f"{k}: `{v}`" for k, v in g.items() if v and v != "null")
@@ -45,6 +47,8 @@ def templates(kind: str, key: str, d: dict):
         if d.get("COMPILERS"):
             yield (f"Which compilers are supported for E3SM on {key}?",
                    f"The compilers configured for {key} are {d['COMPILERS'].replace(',', ', ')}.")
+        if d.get("BATCH_SYSTEM"):
+            yield (f"What batch system does {key} use?", f"{key} uses {d['BATCH_SYSTEM']} as batch system.")
     elif kind == "tool_option" and d.get("desc"):
         yield (f"What does the `--{d['option']}` option of {d['tool']} do?",
                f"`{d['flags']}` ({d.get('type')}): {d['desc']}")
@@ -57,6 +61,24 @@ def templates(kind: str, key: str, d: dict):
                f"`{key}` ({d.get('type')}, namelist group `{d.get('group')}`): {d['desc']}")
 
 
+def _hard_negatives(db: sqlite3.Connection, query: str, gold_path: str, gold_line: int, k: int = 10) -> list[str]:
+    """Try to get BM25 hard negatives via FTS5; fallback to random."""
+    try:
+        from kb_assistant.store import fts_query
+        q = fts_query(query)
+        if q:
+            rows = db.execute(
+                "SELECT c.title || char(10) || substr(c.text,1,1500) FROM chunks_fts "
+                "JOIN chunks c ON c.id=chunks_fts.chunk_id "
+                "WHERE chunks_fts MATCH ? AND NOT (c.path=? AND c.start_line=?) "
+                "ORDER BY rank LIMIT ?", (q, gold_path, gold_line, k)).fetchall()
+            if rows:
+                return [r[0] for r in rows]
+    except Exception:
+        pass
+    return []
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="data/kb.sqlite")
@@ -64,6 +86,8 @@ def main() -> None:
     ap.add_argument("--distractors", type=int, default=3)
     ap.add_argument("--p-no-gold", type=float, default=0.1,
                     help="fraction of examples with the gold passage removed (teaches 'I don't know')")
+    ap.add_argument("--hard-negatives", action="store_true",
+                    help="use BM25 hard negatives instead of random distractors")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
@@ -85,7 +109,16 @@ def main() -> None:
             if not gold:
                 continue
             for q, a in templates(kind, key, json.loads(data)):
-                passages = rng.sample(pool, k=min(args.distractors, len(pool)))
+                if args.hard_negatives:
+                    passages = _hard_negatives(db, q, path, line, k=args.distractors * 2)
+                    if len(passages) < args.distractors:
+                        # pad with random
+                        need = args.distractors - len(passages)
+                        passages += rng.sample(pool, k=min(need, len(pool)))
+                    else:
+                        passages = rng.sample(passages, k=args.distractors)
+                else:
+                    passages = rng.sample(pool, k=min(args.distractors, len(pool)))
                 drop_gold = rng.random() < args.p_no_gold
                 if not drop_gold:
                     gold_pos = rng.randrange(len(passages) + 1)
@@ -99,7 +132,7 @@ def main() -> None:
                     {"role": "assistant", "content": answer},
                 ], "meta": {"kind": kind, "key": key, "source": f"{path}#L{line}"}}) + "\n")
                 n += 1
-    print(f"wrote {n} examples to {out}")
+    print(f"wrote {n} examples to {out} (hard_negatives={args.hard_negatives})")
 
 
 if __name__ == "__main__":

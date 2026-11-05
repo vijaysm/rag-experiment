@@ -27,13 +27,16 @@ def repo_revision(root: Path) -> tuple[str, str]:
 
 
 def blob_url(base_url: str, sha: str, path: str, start: int, end: int) -> str:
-    """Permalink to a line range at a commit, for GitHub or Bitbucket."""
+    """Permalink to a line range at a commit, for GitHub, GitLab or Bitbucket."""
     if not base_url:
         return ""
     base, ref = base_url.rstrip("/").removesuffix(".git"), sha or "HEAD"
     if "bitbucket.org" in base:
         anchor = f"#lines-{start}:{end}" if end > start else f"#lines-{start}"
         return f"{base}/src/{ref}/{path}{anchor}"
+    if "gitlab" in base:
+        anchor = f"#L{start}-{end}" if end > start else f"#L{start}"
+        return f"{base}/-/blob/{ref}/{path}{anchor}"
     anchor = f"#L{start}-L{end}" if end > start else f"#L{start}"
     return f"{base}/blob/{ref}/{path}{anchor}"
 
@@ -59,13 +62,16 @@ def ingest_git_repo(src: SourceConfig, domain: str):
             body = "\n".join(lines[sp.start - 1 : sp.end]).strip()
             if not body:
                 continue
+            # Enrich text with file breadcrumb for better embeddings without harming citation
+            from ..chunking import enrich_text
+            enriched = enrich_text(rel, sp.title, body)
             yield Chunk(
                 domain=domain,
                 source=src.name,
                 kind=kind,
                 path=rel,
                 title=sp.title,
-                text=body,
+                text=enriched,
                 start_line=sp.start,
                 end_line=sp.end,
                 url=blob_url(src.url, sha, rel, sp.start, sp.end),
