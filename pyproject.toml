@@ -11,14 +11,16 @@ dependencies = [
     "pyyaml>=6",
     "numpy>=1.24",
     "lxml>=4.9",
-    "mcp>=1.2",
+    "mcp>=1.9,<3",
 ]
 
 [project.optional-dependencies]
 # Local embedding model (e.g. BAAI/bge-m3) for hybrid search.
-embed = ["sentence-transformers>=3"]
+embed = ["sentence-transformers>=3", "tiktoken>=0.6"]
 # PDF manuscripts.
 pdf = ["pypdf>=4"]
+# Cross-encoder reranking
+rerank = ["sentence-transformers>=3"]
 # LoRA fine-tuning (finetune/train_lora.py); tested with torch 2.15, transformers 5.22,
 # peft 0.21, trl 1.17.
 train = ["torch>=2.4", "transformers>=4.56", "peft>=0.17", "trl>=0.24", "datasets>=3", "accelerate>=1"]

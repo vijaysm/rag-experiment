@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 MAX_LINES = 120  # hard cap per chunk; long sections are windowed
 OVERLAP = 10
+MAX_TOKENS = 600  # target token budget per chunk when tokenizer available
+TOKEN_OVERLAP = 50
 
 
 @dataclass
@@ -62,16 +64,66 @@ def _window(start: int, end: int, title: str) -> list[Span]:
     return spans
 
 
+def _token_window(lines: list[str], start: int, end: int, title: str) -> list[Span]:
+    """Token-aware window if tiktoken available, else line-based fallback."""
+    try:
+        import tiktoken
+        enc = tiktoken.get_encoding("cl100k_base")
+        # If segment is small, keep as one
+        total_tokens = sum(len(enc.encode(l)) for l in lines[start-1:end])
+        if total_tokens <= MAX_TOKENS:
+            return [Span(title, start, end)]
+        spans: list[Span] = []
+        s = start
+        part = 1
+        while s <= end:
+            tok_count = 0
+            e = s
+            while e <= end and tok_count + len(enc.encode(lines[e-1])) <= MAX_TOKENS:
+                tok_count += len(enc.encode(lines[e-1]))
+                e += 1
+            if e == s:  # single long line
+                e = s + 1
+            e = min(e - 1, end) if e > s else s
+            if e < s:
+                e = s
+            t = title if part == 1 else f"{title} (part {part})"
+            spans.append(Span(t, s, e))
+            if e >= end:
+                break
+            # overlap in tokens: walk back
+            ov = 0
+            back = e
+            while back > s and ov < TOKEN_OVERLAP:
+                ov += len(enc.encode(lines[back-1]))
+                back -= 1
+            s = max(s + 1, back)
+            part += 1
+            if s > end:
+                break
+        return spans
+    except Exception:
+        return _window(start, end, title)
+
+
 _MD_HEADING = re.compile(r"^(#{1,4})\s+(.*\S)\s*$")
+_FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
 
 def split_markdown(lines: list[str], doc_title: str) -> list[Span]:
     """One span per heading section, carrying the heading path as its title."""
     heads: list[tuple[int, int, str]] = []  # (line_no, level, text)
     in_fence = False
+    fence_char = ""
     for i, line in enumerate(lines, 1):
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
+        m_fence = _FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker
+            elif marker == fence_char:
+                in_fence = False
         m = None if in_fence else _MD_HEADING.match(line)
         if m:
             heads.append((i, len(m.group(1)), m.group(2)))
@@ -87,18 +139,20 @@ def split_markdown(lines: list[str], doc_title: str) -> list[Span]:
         if end < ln:
             continue
         path = " > ".join(t for _, t in stack)
-        spans.extend(_window(ln, end, path))
+        # Use token-aware windowing for long sections
+        spans.extend(_token_window(lines, ln, end, path))
     return spans
 
 
 # Fortran program units and C++/Python top-level definitions.
+# Extended to cover interface, type, submodule, etc.
 _FORTRAN_UNIT = re.compile(
-    r"^\s*(?:(?:pure|elemental|recursive|impure|module)\s+)*"
-    r"(?:(?:integer|real|logical|character|type\s*\([^)]*\)|double\s+precision)[^!]*?\s+)?"
-    r"(subroutine|function|module|program)\s+(\w+)",
+    r"^\s*(?:(?:pure|elemental|recursive|impure|module|non_overridable|generic)\s+)*"
+    r"(?:(?:integer|real|logical|character|type\s*\([^)]*\)|double\s+precision|class\s*\([^)]*\))[^!]*?\s+)?"
+    r"(subroutine|function|module|program|interface|type|submodule)\s+(\w+)",
     re.IGNORECASE,
 )
-_FORTRAN_NOT_UNIT = re.compile(r"^\s*(end\b|module\s+procedure\b)", re.IGNORECASE)
+_FORTRAN_NOT_UNIT = re.compile(r"^\s*(end\s+(interface|type|submodule)\b|module\s+procedure\b)", re.IGNORECASE)
 _PY_DEF = re.compile(r"^(?:async\s+)?(def|class)\s+(\w+)")
 _CPP_DEF = re.compile(r"^[A-Za-z_][\w:<>,\s\*&]*?\b(\w+)\s*\([^;]*\)\s*(?:const)?\s*\{?\s*$")
 
@@ -112,7 +166,11 @@ def split_code(lines: list[str], lang: str, file_title: str) -> list[Span]:
                 continue
             m = _FORTRAN_UNIT.match(line)
             if m:
-                starts.append((i, f"{m.group(1).lower()} {m.group(2)}"))
+                kind = m.group(1).lower()
+                # Skip ambiguous "type(" declarations that aren't definitions
+                if kind == "type" and "(" in line and "type(" in line.lower().split(kind, 1)[0]:
+                    continue
+                starts.append((i, f"{kind} {m.group(2)}"))
         elif lang == "python":
             m = _PY_DEF.match(line)
             if m:
@@ -122,23 +180,25 @@ def split_code(lines: list[str], lang: str, file_title: str) -> list[Span]:
             if m and not line.startswith((" ", "\t", "#")):
                 starts.append((i, m.group(1)))
     if not starts:
-        return _window(1, len(lines), file_title)
+        return _token_window(lines, 1, len(lines), file_title)
     spans: list[Span] = []
     if starts[0][0] > 1:
-        spans.extend(_window(1, starts[0][0] - 1, f"{file_title} (header)"))
+        spans.extend(_token_window(lines, 1, starts[0][0] - 1, f"{file_title} (header)"))
     for idx, (ln, name) in enumerate(starts):
         end = starts[idx + 1][0] - 1 if idx + 1 < len(starts) else len(lines)
-        spans.extend(_window(ln, end, f"{file_title}: {name}"))
+        spans.extend(_token_window(lines, ln, end, f"{file_title}: {name}"))
     return spans
 
 
 def language_of(path: str) -> str:
     p = path.lower()
-    if p.endswith((".f90", ".f", ".f95", ".f03")):
+    if p.endswith((".f90", ".f", ".f95", ".f03", ".f08", ".ftn")):
         return "fortran"
     if p.endswith(".py"):
         return "python"
-    if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx")):
+    if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx", ".hh")):
+        return "cpp"
+    if p.endswith((".h", ".c")):
         return "cpp"
     if p.endswith(".md"):
         return "markdown"
@@ -157,3 +217,12 @@ def split_file(lines: list[str], path: str, title: str) -> tuple[str, list[Span]
     if lang == "xml":
         return "config", _window(1, len(lines), title)
     return "code", _window(1, len(lines), title)
+
+
+def enrich_text(path: str, title: str, body: str) -> str:
+    """Prepend file path context to chunk body for better retrieval.
+    Keeps body intact for citation but adds breadcrumb for embedders."""
+    # Only for non-fact kinds where title alone is ambiguous
+    if title and title != path:
+        return f"File: {path} | Section: {title}\n{body}"
+    return body

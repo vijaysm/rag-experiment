@@ -26,6 +26,7 @@ def main(argv=None) -> int:
     i = sub.add_parser("ingest", help="index the domain's sources")
     i.add_argument("--only", nargs="*", help="source names to (re)index")
     i.add_argument("--embed", action="store_true", help="compute embeddings (needs KB_EMBED_MODEL)")
+    i.add_argument("--refresh", action="store_true", help="force re-crawl of docs_site sources even if cache exists")
 
     s = sub.add_parser("search", help="hybrid search")
     s.add_argument("query")
@@ -83,6 +84,12 @@ def main(argv=None) -> int:
         emb = embedder_from_env() if args.embed else None
         if args.embed and emb is None:
             p.error("--embed needs KB_EMBED_MODEL (and optionally KB_EMBED_URL)")
+        # Propagate --refresh to docs_site sources via options
+        if args.refresh:
+            for d in domains:
+                for s in d.sources:
+                    if s.type == "docs_site":
+                        s.options["refresh"] = True
         for d in domains:
             print(json.dumps({d.name: ingest_domain(d, store, args.only, emb)}, indent=2))
     elif args.cmd == "search":

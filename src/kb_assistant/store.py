@@ -16,16 +16,19 @@ import numpy as np
 
 from .chunking import Chunk
 
-SCHEMA = """
+_FTS_TABLE_SQL_CANDIDATES = [
+    "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(title, path, text, chunk_id UNINDEXED, tokenize = 'porter unicode61 \"remove_diacritics 2\"')",
+    "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(title, path, text, chunk_id UNINDEXED, tokenize = 'porter unicode61')",
+    "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(title, path, text, chunk_id UNINDEXED, tokenize = 'unicode61')",
+]
+
+BASE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunks (
     id TEXT PRIMARY KEY, domain TEXT, source TEXT, kind TEXT, path TEXT, title TEXT,
     text TEXT, start_line INT, end_line INT, url TEXT, version TEXT, acl_group TEXT,
     meta TEXT
 );
 CREATE INDEX IF NOT EXISTS chunks_src ON chunks(domain, source);
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-    title, path, text, chunk_id UNINDEXED, tokenize = 'unicode61'
-);
 CREATE TABLE IF NOT EXISTS vectors (chunk_id TEXT PRIMARY KEY, vec BLOB);
 CREATE TABLE IF NOT EXISTS facts (
     domain TEXT, kind TEXT, key TEXT, key_lower TEXT, path TEXT, line INT, url TEXT,
@@ -39,13 +42,29 @@ CREATE TABLE IF NOT EXISTS sources (
 );
 """
 
+SCHEMA = BASE_SCHEMA + _FTS_TABLE_SQL_CANDIDATES[1] + ";"  # default for reference; actual creation tries candidates
+
 _STOP = set(
     "a an and are as at be by can do does for from how i in is it my of on or "
     "the to use what when where which who why with you your".split()
 )
 
-# BM25 column weights: title, path, text.
-_BM25 = "bm25(chunks_fts, 5.0, 2.0, 1.0)"
+# BM25 column weights: title, path, text — path boosted for config/XML precision.
+_BM25 = "bm25(chunks_fts, 5.0, 3.0, 1.0)"
+
+# Lightweight synonym expansion for E3SM/MOAB jargon.
+_SYNONYMS: dict[str, list[str]] = {
+    "pm-cpu": ["perlmutter cpu", "pm cpu", "nersc perlmutter"],
+    "pm-gpu": ["perlmutter gpu"],
+    "chrysalis": ["anl chrysalis", "argonne chrysalis"],
+    "frontier": ["olcf frontier"],
+    "polaris": ["alcf polaris"],
+    "eam": ["atmosphere", "elm atmosphere model"],
+    "elm": ["land model", "clm"],
+    "mpas-ocean": ["mpas-o", "ocean model"],
+    "compset": ["component set"],
+    "namelist": ["nml", "namelist_definition"],
+}
 
 
 # Prose kinds get their own BM25 lane so code does not crowd them out.
@@ -64,6 +83,25 @@ class Hit:
     score: float
 
 
+def expand_synonyms(q: str) -> list[str]:
+    """Return extra query variants from synonym map (lowercased)."""
+    ql = q.lower()
+    extras: list[str] = []
+    for key, syns in _SYNONYMS.items():
+        if key in ql or any(s in ql for s in syns):
+            # add the canonical form and its synonyms as additional OR terms
+            extras.append(key)
+            extras.extend(syns)
+    # dedupe preserve order
+    seen: set[str] = set()
+    out: list[str] = []
+    for e in extras:
+        if e not in seen:
+            seen.add(e)
+            out.append(e)
+    return out
+
+
 def fts_query(q: str) -> str:
     """Turn free text into an FTS5 OR-query. Identifiers such as
     ne30pg2_r05_IcoswISC30E3r5 also contribute an exact phrase so they rank first."""
@@ -77,6 +115,22 @@ def fts_query(q: str) -> str:
                 terms.append(p)
     # Prefix-match longer terms so "fincl" also finds "finclX" / "fincl2".
     items = phrases + [f'"{t}"*' if len(t) >= 4 else f'"{t}"' for t in terms]
+    # Synonyms as additional OR terms (never as AND)
+    syn_extra = []
+    for syn in expand_synonyms(q):
+        for tok in re.findall(r"[A-Za-z0-9]+", syn.lower()):
+            if tok not in _STOP and len(tok) > 1 and tok not in terms and f'"{tok}"' not in items and f'"{tok}"*' not in items:
+                syn_extra.append(f'"{tok}"*' if len(tok) >= 4 else f'"{tok}"')
+    if syn_extra:
+        items += syn_extra
+    if not items:
+        return ""
+    # Optional precision mode: if KB_FTS_AND=1, use AND for >=4 terms
+    import os
+    if os.environ.get("KB_FTS_AND") == "1" and len(items) >= 4 and not phrases:
+        return " AND ".join(items)
+    if os.environ.get("KB_FTS_AND") == "1" and len(items) >= 5 and phrases:
+        return "(" + " AND ".join(items[len(phrases):]) + ") OR " + " OR ".join(phrases)
     return " OR ".join(items)
 
 
@@ -90,12 +144,35 @@ def identifiers(q: str) -> list[str]:
     return out
 
 
+def _fts_escape(q: str) -> str:
+    """Basic sanitization: FTS5 special chars already handled by quoted terms,
+    but guard against unbalanced quotes."""
+    return q.replace("'", "''")
+
+
 class Store:
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(self.path), check_same_thread=False)
-        self.db.executescript(SCHEMA)
+        # Performance pragmas for bulk ingest/search
+        try:
+            self.db.execute("PRAGMA journal_mode=WAL;")
+            self.db.execute("PRAGMA synchronous=NORMAL;")
+        except Exception:
+            pass
+        self.db.executescript(BASE_SCHEMA)
+        # Create FTS5 table with best available tokenizer (porter -> unicode61 fallback)
+        existing = self.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chunks_fts'").fetchone()
+        if not existing:
+            for cand in _FTS_TABLE_SQL_CANDIDATES:
+                try:
+                    self.db.execute(cand)
+                    break
+                except sqlite3.OperationalError:
+                    continue
+            else:
+                raise RuntimeError("FTS5 not available in this SQLite build")
 
     # ---- writing -------------------------------------------------------
     def clear_source(self, domain: str, source: str) -> None:
@@ -116,6 +193,8 @@ class Store:
                          c.start_line, c.end_line, c.url, c.version, c.acl_group,
                          json.dumps(c.meta)))
             fts.append((c.title, c.path, c.text, c.id))
+        if not rows:
+            return 0
         self.db.executemany("INSERT OR REPLACE INTO chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         self.db.executemany("INSERT INTO chunks_fts(title, path, text, chunk_id) VALUES (?,?,?,?)", fts)
         return len(rows)
@@ -173,10 +252,20 @@ class Store:
     def component_prefixes(self) -> dict[str, str]:
         """Map component names (eam, elm, mpas-ocean, ...) to their path prefix."""
         if not hasattr(self, "_components"):
-            rows = self.db.execute(
-                "SELECT DISTINCT substr(path, 1, instr(substr(path, 12), '/') + 11) FROM chunks "
-                "WHERE path LIKE 'components/%/%'").fetchall()
-            self._components = {r[0][11:-1].lower(): r[0] for r in rows if r[0]}
+            try:
+                rows = self.db.execute(
+                    "SELECT DISTINCT path FROM chunks WHERE path LIKE 'components/%/%'").fetchall()
+                comps: dict[str, str] = {}
+                for (p,) in rows:
+                    parts = p.split("/")
+                    if len(parts) >= 2:
+                        comp = parts[1].lower()
+                        prefix = f"components/{parts[1]}/"
+                        if comp not in comps:
+                            comps[comp] = prefix
+                self._components = comps
+            except Exception:
+                self._components = {}
         return self._components
 
     def search_bm25(self, query, k=20, domain=None, source=None, kind=None, acl_groups=None,
@@ -193,7 +282,14 @@ class Store:
             args.append(path_prefix + "%")
         sql = (f"SELECT c.*, {_BM25} AS s FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.chunk_id "
                f"WHERE chunks_fts MATCH ? {''.join(' AND ' + w for w in where)} ORDER BY s LIMIT ?")
-        rows = self.db.execute(sql, [q, *args, k]).fetchall()
+        try:
+            rows = self.db.execute(sql, [q, *args, k]).fetchall()
+        except sqlite3.OperationalError:
+            # FTS5 syntax error - fallback to simple OR without prefix wildcards
+            fallback_q = " OR ".join(re.findall(r'"[^"]+"', q))
+            if not fallback_q:
+                return []
+            rows = self.db.execute(sql, [fallback_q, *args, k]).fetchall()
         return [Hit(self._row_to_chunk(r), -r[-1]) for r in rows]
 
     def search_vector(self, qvec: np.ndarray, k=20, domain=None, source=None, kind=None, acl_groups=None):
@@ -203,10 +299,21 @@ class Store:
         rows = self.db.execute(sql, args).fetchall()
         if not rows:
             return []
-        mat = np.vstack([np.frombuffer(r[-1], dtype=np.float32) for r in rows])
-        scores = mat @ qvec.astype(np.float32)
-        top = np.argsort(-scores)[:k]
-        return [Hit(self._row_to_chunk(rows[i][:-1]), float(scores[i])) for i in top]
+        try:
+            dim = len(np.frombuffer(rows[0][-1], dtype=np.float32))
+            if qvec.shape[0] != dim:
+                return []
+            mat = np.vstack([np.frombuffer(r[-1], dtype=np.float32) for r in rows])
+            scores = mat @ qvec.astype(np.float32)
+            # Efficient top-k without full sort for large N
+            if len(scores) > k * 4:
+                part = np.argpartition(-scores, k)[:k]
+                top = part[np.argsort(-scores[part])]
+            else:
+                top = np.argsort(-scores)[:k]
+            return [Hit(self._row_to_chunk(rows[i][:-1]), float(scores[i])) for i in top]
+        except Exception:
+            return []
 
     def search_facts(self, query, domain=None, acl_groups=None) -> list[Hit]:
         """Fact chunks whose key exactly matches an identifier in the query."""
@@ -216,7 +323,14 @@ class Store:
         flags = re.findall(r"(?<![\w-])--?([A-Za-z][\w-]*)", query)
         words = re.findall(r"[A-Za-z][\w.]*", query)
         cands += [f"{w} --{f}" for f in flags for w in words]
+        # Dedup candidates preserve order
+        seen_cands: set[str] = set()
+        uniq_cands: list[str] = []
         for tok in cands:
+            if tok.lower() not in seen_cands:
+                seen_cands.add(tok.lower())
+                uniq_cands.append(tok)
+        for tok in uniq_cands:
             rows = self.db.execute(
                 "SELECT path, line, kind FROM facts WHERE key_lower=?"
                 + (" AND domain=?" if domain else ""),
@@ -229,11 +343,32 @@ class Store:
                     hits.append(Hit(self._row_to_chunk(r), 1.0))
         return hits
 
-    def search(self, query, k=8, embedder=None, rrf_k=60, **filters) -> list[Hit]:
+    def rerank(self, query: str, hits: list[Hit], k: int = 8) -> list[Hit]:
+        """Optional cross-encoder reranking if model available; else pass-through sorted by score.
+        Set KB_RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2 to enable.
+        """
+        if not hits:
+            return hits
+        import os
+        model_name = os.environ.get("KB_RERANK_MODEL")
+        if not model_name:
+            return sorted(hits, key=lambda h: -h.score)[:k]
+        try:
+            from sentence_transformers import CrossEncoder
+            ce = CrossEncoder(model_name)
+            pairs = [(query, h.chunk.title + "\n" + h.chunk.text[:1500]) for h in hits]
+            scores = ce.predict(pairs)
+            ranked = sorted(zip(scores, hits), key=lambda t: -t[0])
+            return [Hit(h.chunk, float(s)) for s, h in ranked[:k]]
+        except Exception:
+            return sorted(hits, key=lambda h: -h.score)[:k]
+
+    def search(self, query, k=8, embedder=None, rrf_k=60, rerank: bool | None = None, **filters) -> list[Hit]:
         """Hybrid search fused by reciprocal rank over several lanes:
         exact identifier facts, BM25 over prose (docs/papers), BM25 over everything,
-        and dense vectors when an embedder is configured."""
-        n = max(40, k)
+        and dense vectors when an embedder is configured. Optionally rerank top candidates."""
+        import os
+        n = max(50, k * 5)
         lists = [self.search_bm25(query, k=n, **filters)]
         if not filters.get("kind"):
             lists.append(self.search_bm25(query, k=n, kinds=PROSE_KINDS, **filters))
@@ -247,16 +382,24 @@ class Store:
                     lists.append(self.search_bm25(query, k=n, path_prefix=prefix,
                                                       kinds=PROSE_KINDS, **filters))
         if embedder is not None:
-            qv = embedder.embed([query])[0]
-            lists.append(self.search_vector(qv, k=max(40, k), **filters))
+            try:
+                qv = embedder.embed([query])[0]
+                lists.append(self.search_vector(qv, k=max(50, k * 5), **filters))
+            except Exception:
+                pass
         fused: dict[str, tuple[float, Chunk]] = {}
         for hits in lists:
             for rank, h in enumerate(hits):
                 key = _same_passage(h.chunk)
                 s, c = fused.get(key, (0.0, h.chunk))
                 fused[key] = (s + 1.0 / (rrf_k + rank + 1), c)
-        ranked = sorted(fused.values(), key=lambda t: -t[0])[:k]
-        return [Hit(c, s) for s, c in ranked]
+        ranked = sorted(fused.values(), key=lambda t: -t[0])
+        hits = [Hit(c, s) for s, c in ranked]
+        do_rerank = rerank if rerank is not None else bool(os.environ.get("KB_RERANK_MODEL"))
+        if do_rerank and hits:
+            top_n = min(len(hits), max(20, k * 3))
+            hits = self.rerank(query, hits[:top_n], k=k)
+        return hits[:k]
 
     def lookup(self, kind: str, key: str, domain: str | None = None, limit: int = 10) -> list[dict]:
         """Exact (case-insensitive) match on key, then prefix/substring fallback."""

@@ -42,9 +42,16 @@ def load_domain(path: str | Path, base_dir: str | Path | None = None) -> DomainC
     """Load a domain YAML. Relative local paths resolve against base_dir (default: cwd)."""
     path = Path(path)
     raw = yaml.safe_load(path.read_text())
+    if not raw or "name" not in raw:
+        raise ValueError(f"{path}: missing required field 'name'")
     base = Path(base_dir) if base_dir else Path.cwd()
+    valid_types = {"git_repo", "local_docs", "publications", "docs_site", "confluence"}
     sources = []
     for s in raw.get("sources", []):
+        if "name" not in s or "type" not in s or "local_path" not in s:
+            raise ValueError(f"{path}: source missing name/type/local_path: {s}")
+        if s["type"] not in valid_types:
+            raise ValueError(f"{path}: unknown source type {s['type']!r} (valid: {sorted(valid_types)})")
         local = Path(s["local_path"])
         if not local.is_absolute():
             local = base / local
@@ -57,13 +64,24 @@ def load_domain(path: str | Path, base_dir: str | Path | None = None) -> DomainC
                 acl_group=s.get("acl_group", "public"),
                 include=s.get("include", []),
                 exclude=s.get("exclude", []),
-                max_file_kb=s.get("max_file_kb", 400),
+                max_file_kb=int(s.get("max_file_kb", 400)),
                 options={k: v for k, v in s.items() if k not in _SOURCE_KEYS},
             )
         )
+    if not sources:
+        raise ValueError(f"{path}: no sources defined")
     return DomainConfig(
         name=raw["name"],
         description=raw.get("description", "").strip(),
         sources=sources,
         structured=raw.get("structured", {}),
     )
+
+
+def load_all_domains(domain_dir: str | Path = "config/domains", base_dir: str | Path | None = None) -> list[DomainConfig]:
+    """Load every *.yaml/*.yml in domain_dir."""
+    d = Path(domain_dir)
+    if not d.exists():
+        return []
+    files = sorted(d.glob("*.yaml")) + sorted(d.glob("*.yml"))
+    return [load_domain(f, base_dir=base_dir) for f in files]
