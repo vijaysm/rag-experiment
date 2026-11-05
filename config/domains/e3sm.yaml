@@ -40,6 +40,8 @@ sources:
     acl_group: public
     spaces: ["DOC"]
     max_pages: 800
+    # Legacy feature-tracking pages (W1.. etc + Phase checklists) are noisy; exclude via regex
+    exclude_title_re: "^W\\d+[\\s\\-_:]|Performance Phase 1$|Verification Phase 1$|Validation Phase 1$|Checklist for the Code Review"
     # Auth optional for public spaces; set CONFLUENCE_TOKEN for private
     # delay: 0.25  # politeness (default)
 

@@ -260,11 +260,24 @@ def ingest_confluence_crawl(src: SourceConfig, domain: str) -> Iterable[Chunk]:
         log.warning("Confluence %s: no pages fetched (check auth/permissions for %s)", src.name, spaces)
         return
 
+    # Curation: exclude legacy feature-tracking pages (W-prefixed) unless explicitly kept
+    exclude_titles = opts.get("exclude_titles") or []
+    exclude_title_re = opts.get("exclude_title_re") or r"^W\d+[\s\-_:]|Performance Phase 1$|Verification Phase 1$|Validation Phase 1$|Checklist for the Code Review"
+    _exclude_re = re.compile(exclude_title_re) if exclude_title_re else None
+
     version = time.strftime("%Y-%m-%d")
+    skipped_legacy = 0
     for pg in pages:
         pid = pg.get("id")
         title = pg.get("title", f"Confluence {pid}").strip()
         space_key = (pg.get("space") or {}).get("key") or spaces[0] if spaces else ""
+        # Curate: skip legacy tracking pages
+        if _exclude_re and _exclude_re.search(title):
+            skipped_legacy += 1
+            continue
+        if exclude_titles and any(pat.lower() in title.lower() for pat in exclude_titles):
+            skipped_legacy += 1
+            continue
         webui = (pg.get("_links") or {}).get("webui", "")
         # Build full URL
         if webui.startswith("/"):
@@ -323,3 +336,5 @@ def ingest_confluence_crawl(src: SourceConfig, domain: str) -> Iterable[Chunk]:
                 acl_group=src.acl_group,
                 meta={"confluence_id": pid, "space": space_key, "ancestors": ancestors[:5]},
             )
+    if skipped_legacy:
+        log.info("Confluence %s: skipped %d legacy pages via exclude_titles", src.name, skipped_legacy)
