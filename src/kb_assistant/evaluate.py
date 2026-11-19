@@ -25,6 +25,13 @@ import yaml
 from .store import Store
 
 
+def load_items(path: str) -> list[dict]:
+    """Eval items with every scalar kept as written: plain YAML would turn an unquoted
+    1.0e-3 into 0.001, 010 into 8 and yes into True, so the text would never match."""
+    with open(path) as f:
+        return yaml.load(f, Loader=yaml.BaseLoader) or []
+
+
 def _ok(hit, item) -> bool:
     c = hit.chunk
     if item.get("expect_paths") and not any(p in c.path for p in item["expect_paths"]):
@@ -33,7 +40,7 @@ def _ok(hit, item) -> bool:
 
 
 def run_eval(store: Store, path: str, k: int = 8, embedder=None, domain: str | None = None) -> int:
-    items = yaml.safe_load(open(path))
+    items = load_items(path)
     by_cat = defaultdict(lambda: [0, 0])
     mrr = 0.0
     for item in items:
@@ -58,7 +65,7 @@ def run_answer_eval(store: Store, path: str, domain_desc: str, k: int = 8, embed
                     out: str | None = None, domain: str | None = None) -> int:
     from .llm import citations, generate
 
-    items = yaml.safe_load(open(path))
+    items = load_items(path)
     keys = ["cites", "valid", "gold", "content"]
     totals = {key: [0, 0] for key in keys}
     records = []

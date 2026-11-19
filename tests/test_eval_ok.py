@@ -16,3 +16,20 @@ def test_numeric_expect_text_is_compared_as_text():
 
 def test_float_expect_text():
     assert _ok(_hit("dt = 1800.5 s"), {"expect_text": [1800.5]})
+
+
+def test_eval_yaml_values_are_kept_as_written(tmp_path, capsys):
+    """Unquoted 1.0e-3, 010, yes, 1_000 must match the text as written, not YAML's conversion."""
+    from kb_assistant.chunking import Chunk
+    from kb_assistant.evaluate import run_eval
+    from kb_assistant.store import Store
+
+    s = Store(tmp_path / "kb.sqlite")
+    s.add_chunks([Chunk(domain="e3sm", source="E3SM", kind="doc", path="a.md", title="tolerances",
+                        text="Set tol = 1.0e-3, ntasks 010, debug yes and 1_000 steps for the tolerance test.")])
+    s.db.commit()
+    ev = tmp_path / "ev.yaml"
+    ev.write_text("- id: t\n  question: tolerance test steps\n"
+                  "  expect_text: [1.0e-3, 010, yes, 1_000]\n")
+    run_eval(Store(tmp_path / "kb.sqlite"), str(ev), k=3)
+    assert "OK " in capsys.readouterr().out

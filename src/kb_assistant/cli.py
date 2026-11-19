@@ -93,7 +93,7 @@ def main(argv=None) -> int:
         p.error(f"no domain configs found in {DOMAIN_DIR}; pass --domain")
     domains = [load_domain(d) for d in domain_files]
     # One selected domain scopes retrieval to it; with several (the default: all) search everything.
-    scope = domains[0].name if len(domains) == 1 else None
+    scope = domains[0].name if len({d.name for d in domains}) == 1 else None
     store = Store(args.db)
 
     if args.cmd == "ingest":

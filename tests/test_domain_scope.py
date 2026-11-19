@@ -48,3 +48,11 @@ def test_eval_item_domain_is_honoured(tmp_path, capsys):
                   "  expect_paths: [e3sm.md]\n")
     run_eval(Store(db), str(ev), k=1)
     assert "OK " in capsys.readouterr().out
+
+
+def test_same_domain_given_twice_still_scopes(tmp_path, capsys):
+    db = _db(tmp_path)
+    m = _domain_yaml(tmp_path, "moab")
+    main(["--db", str(db), "--domain", m, "--domain", m, "search", "remapping weights coupling"])
+    out = capsys.readouterr().out
+    assert "moab.md" in out and "e3sm.md" not in out
