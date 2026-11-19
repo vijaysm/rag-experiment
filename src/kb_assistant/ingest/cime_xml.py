@@ -150,6 +150,18 @@ def parse_machines(path: Path, rel: str) -> list[Fact]:
     return facts
 
 
+def _own_text(entry) -> str:
+    """Text of an <entry>, leaving out any nested <entry>. In recover mode lxml nests
+    every following entry inside one whose </entry> is missing (E3SM's EAM
+    namelist_definition.xml has one), and itertext() would then take all their text."""
+    parts = [entry.text or ""]
+    for child in entry:
+        if child.tag != "entry":
+            parts.append("".join(child.itertext()))
+        parts.append(child.tail or "" if child.tag != "entry" else "")
+    return " ".join("".join(parts).split())
+
+
 def parse_namelist(path: Path, rel: str) -> list[Fact]:
     tree = etree.parse(str(path), _PARSER)
     src = path.read_text(errors="replace").splitlines()
@@ -165,7 +177,7 @@ def parse_namelist(path: Path, rel: str) -> list[Fact]:
             "category": e.get("category", ""),
             "group": e.get("group", ""),
             "valid_values": e.get("valid_values", ""),
-            "desc": " ".join("".join(e.itertext()).split()),
+            "desc": _own_text(e),
         }
         facts.append(Fact("namelist", vid, rel, _start_line(e, src), data))
     return facts
