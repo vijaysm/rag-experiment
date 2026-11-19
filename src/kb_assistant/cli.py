@@ -73,6 +73,11 @@ def main(argv=None) -> int:
     cf.add_argument("--max", type=int, help="max pages to fetch per source")
     cf.add_argument("--since", help="only pages modified on/after this date (YYYY-MM-DD)")
 
+    wpp = sub.add_parser("wordpress", help="import a WordPress WXR export to Markdown for indexing")
+    wpp.add_argument("action", choices=["import", "list"])
+    wpp.add_argument("--file", help="WXR export (WordPress: Tools -> Export -> All content)")
+    wpp.add_argument("--source", help="wordpress source name (default: all)")
+
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(message)s", stream=sys.stderr)
@@ -131,6 +136,8 @@ def main(argv=None) -> int:
         return confluence_cmd(args, domains)
     elif args.cmd == "repos":
         return repos_cmd(args, domains)
+    elif args.cmd == "wordpress":
+        return wordpress_cmd(args, domains)
     return 0
 
 
@@ -178,6 +185,28 @@ def papers_cmd(args, domains) -> int:
                 print(pub.format_citation(p))
         if args.action != "list":
             print(f"  catalog: {cat}  (run `kb ingest --only {src.name}` to index it)")
+    return 0
+
+
+def wordpress_cmd(args, domains) -> int:
+    from .ingest import wordpress as wpi
+
+    srcs = [s for d in domains for s in d.sources if s.type == "wordpress"
+            and (not args.source or s.name == args.source)]
+    if not srcs:
+        print("no wordpress source configured (type: wordpress)", file=sys.stderr)
+        return 1
+    if args.action == "import" and not args.file:
+        print("--file is required for import", file=sys.stderr)
+        return 1
+    for src in srcs:
+        if args.action == "import":
+            stats = wpi.import_wxr(src, Path(args.file))
+            print(f"{src.name}: {stats}  snapshot: {src.local_path}  (run `kb ingest --only {src.name}`)")
+        else:
+            for f in sorted(src.local_path.glob("*/*.md")) if src.local_path.exists() else []:
+                meta, _, _ = wpi.read_page(f)
+                print(f"{wpi.page_citation(meta)}  {meta.get('url', '')}")
     return 0
 
 

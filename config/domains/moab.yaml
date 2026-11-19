@@ -74,6 +74,29 @@ sources:
       OR text ~ "driver-moab") AND NOT title ~ "Meeting notes"
       ORDER BY lastmodified DESC
 
+  # SIGMA project site (WordPress behind a Cloudflare challenge, so it is not
+  # crawled): import an admin export with
+  #   kb wordpress import --file sigma.WordPress.<date>.xml
+  # MOAB only: posts tagged MOAB/E3SM, the MOAB and publications pages. Inside
+  # them, sections and list items about other SIGMA tools are removed (the
+  # combined SIGMA release posts keep only their MOAB release notes).
+  - name: sigma-wordpress
+    type: wordpress
+    url: https://sigma.mcs.anl.gov
+    local_path: data/wordpress/sigma
+    acl_group: public
+    pages: ["/moab-library/", "/publications/"]
+    categories_always: [MOAB, E3SM]
+    drop_topics: [CGM, MeshKit, Lasso, RGG]
+    keep_topics: [MOAB]
+    # The site states no license. Fine-tuning use is an explicit exception to
+    # the CC BY-only rule for training data, granted by the MOAB project lead.
+    license: project-authorized
+    license_tier: train
+    license_note: >-
+      SIGMA/MOAB project content; authorized for fine-tuning by the MOAB
+      project lead (V. Mahadevan), 2026-11-19
+
 structured:
   repo: MOAB
   tool_options:
