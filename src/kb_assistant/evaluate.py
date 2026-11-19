@@ -25,19 +25,27 @@ import yaml
 from .store import Store
 
 
+def load_items(path: str) -> list[dict]:
+    """Eval items with every scalar kept as written: plain YAML would turn an unquoted
+    1.0e-3 into 0.001, 010 into 8 and yes into True, so the text would never match."""
+    with open(path) as f:
+        return yaml.load(f, Loader=yaml.BaseLoader) or []
+
+
 def _ok(hit, item) -> bool:
     c = hit.chunk
     if item.get("expect_paths") and not any(p in c.path for p in item["expect_paths"]):
         return False
-    return all(t.lower() in c.text.lower() for t in item.get("expect_text", []))
+    return all(str(t).lower() in c.text.lower() for t in item.get("expect_text", []))
 
 
-def run_eval(store: Store, path: str, k: int = 8, embedder=None) -> int:
-    items = yaml.safe_load(open(path))
+def run_eval(store: Store, path: str, k: int = 8, embedder=None, domain: str | None = None) -> int:
+    items = load_items(path)
     by_cat = defaultdict(lambda: [0, 0])
     mrr = 0.0
     for item in items:
-        hits = store.search(item["question"], k=k, embedder=embedder)
+        hits = store.search(item["question"], k=k, embedder=embedder,
+                            domain=item.get("domain", domain))
         rank = next((i for i, h in enumerate(hits, 1) if _ok(h, item)), None)
         cat = item.get("category", "general")
         by_cat[cat][1] += 1
@@ -54,15 +62,16 @@ def run_eval(store: Store, path: str, k: int = 8, embedder=None) -> int:
 
 
 def run_answer_eval(store: Store, path: str, domain_desc: str, k: int = 8, embedder=None,
-                    out: str | None = None) -> int:
+                    out: str | None = None, domain: str | None = None) -> int:
     from .llm import citations, generate
 
-    items = yaml.safe_load(open(path))
+    items = load_items(path)
     keys = ["cites", "valid", "gold", "content"]
     totals = {key: [0, 0] for key in keys}
     records = []
     for item in items:
-        hits = store.search(item["question"], k=k, embedder=embedder)
+        hits = store.search(item["question"], k=k, embedder=embedder,
+                            domain=item.get("domain", domain))
         try:
             text = generate(item["question"], hits, domain_desc)
         except Exception as e:  # endpoint down, auth error, timeout ...
@@ -74,7 +83,7 @@ def run_answer_eval(store: Store, path: str, domain_desc: str, k: int = 8, embed
             "valid": bool(cited) and all(1 <= n <= len(hits) for n in cited),
             # None = not scorable (retrieval missed the gold passage)
             "gold": bool(gold & set(cited)) if gold else None,
-            "content": (all(t.lower() in text.lower() for t in item["expect_answer"])
+            "content": (all(str(t).lower() in text.lower() for t in item["expect_answer"])
                         if item.get("expect_answer") else None),
         }
         for key in keys:

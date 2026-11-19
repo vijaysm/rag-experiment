@@ -92,6 +92,8 @@ def main(argv=None) -> int:
     if not domain_files:
         p.error(f"no domain configs found in {DOMAIN_DIR}; pass --domain")
     domains = [load_domain(d) for d in domain_files]
+    # One selected domain scopes retrieval to it; with several (the default: all) search everything.
+    scope = domains[0].name if len({d.name for d in domains}) == 1 else None
     store = Store(args.db)
 
     if args.cmd == "ingest":
@@ -104,7 +106,7 @@ def main(argv=None) -> int:
             print(json.dumps({d.name: ingest_domain(d, store, args.only, emb)}, indent=2))
     elif args.cmd == "search":
         for n, h in enumerate(store.search(args.query, k=args.k, embedder=embedder_from_env(),
-                                           kind=args.kind), 1):
+                                           kind=args.kind, domain=scope), 1):
             c = h.chunk
             print(f"[{n}] {c.title}  ({c.kind}, {c.path}:{c.start_line}-{c.end_line})\n    {c.url}")
     elif args.cmd == "lookup":
@@ -112,7 +114,7 @@ def main(argv=None) -> int:
     elif args.cmd == "ask":
         from .llm import answer
 
-        hits = store.search(args.question, k=args.k, embedder=embedder_from_env())
+        hits = store.search(args.question, k=args.k, embedder=embedder_from_env(), domain=scope)
         print(answer(args.question, hits, " ".join(d.description for d in domains)))
     elif args.cmd == "serve":
         from .server import build_server
@@ -133,8 +135,8 @@ def main(argv=None) -> int:
             from .evaluate import run_answer_eval
 
             return run_answer_eval(store, args.questions, " ".join(d.description for d in domains),
-                                   k=args.k, embedder=embedder_from_env(), out=args.out)
-        return run_eval(store, args.questions, k=args.k, embedder=embedder_from_env())
+                                   k=args.k, embedder=embedder_from_env(), out=args.out, domain=scope)
+        return run_eval(store, args.questions, k=args.k, embedder=embedder_from_env(), domain=scope)
     elif args.cmd == "stats":
         print(json.dumps(store.stats(), indent=2))
     elif args.cmd == "papers":

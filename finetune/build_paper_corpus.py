@@ -90,6 +90,21 @@ def load_pages(db: sqlite3.Connection, tiers: set[str]):
                "year": m.get("year"), "topics": m.get("topics", [])}
 
 
+def _holdout_dois(path: Path) -> set[str]:
+    out = set()
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("{"):
+            row = json.loads(line)
+            if row.get("split") == "eval" and row.get("group"):
+                out.add(row["group"].lower())
+        else:
+            out.add(line.lower())
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="data/kb.sqlite")
@@ -101,6 +116,8 @@ def main(argv=None) -> int:
                     help="fraction of PAPERS whose questions are held out for eval")
     ap.add_argument("--distractors", type=int, default=3)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--holdout", help="papers to keep out of training: a DOI list, or a JSONL manifest "
+                    "whose rows with split=eval name the paper in `group` (build_teacher_set.py)")
     args = ap.parse_args(argv)
 
     rng = random.Random(args.seed)
@@ -118,8 +135,11 @@ def main(argv=None) -> int:
     dois = sorted({p["doi"] for p in pages})
     rng.shuffle(dois)
     held_out = set(dois[: int(round(len(dois) * args.eval_frac))]) if args.qa else set()
+    if args.holdout:
+        listed = _holdout_dois(Path(args.holdout))
+        held_out |= {d for d in dois if d.lower() in listed}
 
-    n_cpt = 0
+    n_cpt, written = 0, set()
     with (out / "papers_cpt.jsonl").open("w") as f:
         for p in pages:
             if p["page"] is None or is_backmatter(p["text"]) or p["doi"] in held_out:
@@ -127,6 +147,7 @@ def main(argv=None) -> int:
             f.write(json.dumps({"text": f"Source: {p['citation']} ({p['loc']})\n\n{p['text']}",
                                 "meta": {k: p[k] for k in ("doi", "page", "license", "url")}}) + "\n")
             n_cpt += 1
+            written.add(p["doi"])
 
     per_paper: dict[str, dict] = {}
     for p in pages:
@@ -137,7 +158,10 @@ def main(argv=None) -> int:
         w = csv.DictWriter(f, fieldnames=["doi", "license", "pages", "split", "citation"])
         w.writeheader()
         w.writerows(per_paper.values())
-    print(f"wrote {n_cpt} pretraining pages from {len(per_paper)} papers to {out / 'papers_cpt.jsonl'}")
+    no_text = sum(1 for e in per_paper.values() if not e["pages"])
+    print(f"wrote {n_cpt} pretraining passages from {len(written)} papers to {out / 'papers_cpt.jsonl'}"
+          + (f"; {len(held_out & set(per_paper))} papers held out" if held_out else "")
+          + (f"; {no_text} with a citation record only, skipped" if no_text else ""))
 
     if not args.qa:
         return 0
@@ -146,7 +170,9 @@ def main(argv=None) -> int:
     body = [p for p in pages if p["page"] is not None and not is_backmatter(p["text"])]
     if args.max_pages:
         body = rng.sample(body, k=min(args.max_pages, len(body)))
-    pool = [f"{p['title']} | {p['citation']}\n{p['text'][:2000]}" for p in pages]
+    # Distractors come from training papers only: held-out text must not reach training.
+    pool = [f"{p['title']} | {p['citation']}\n{p['text'][:2000]}" for p in pages
+            if p["doi"] not in held_out]
     n_train = 0
     evals = []
     with (out / "papers_qa.jsonl").open("w") as f:
@@ -164,7 +190,8 @@ def main(argv=None) -> int:
                                   "category": "papers", "expect_paths": [p["doi"]],
                                   "reference_answer": qa["answer"], "source": f"{p['citation']} {p['loc']}"})
                     continue
-                passages = rng.sample([x for x in pool if x != gold], k=min(args.distractors, len(pool) - 1))
+                others = [x for x in pool if x != gold]
+                passages = rng.sample(others, k=min(args.distractors, len(others)))
                 pos = rng.randrange(len(passages) + 1)
                 passages.insert(pos, gold)
                 ctx = "\n\n".join(f"[{i}] {x}" for i, x in enumerate(passages, 1))

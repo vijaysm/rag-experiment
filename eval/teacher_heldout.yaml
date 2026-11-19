@@ -1,0 +1,407 @@
+- id: teacher-0011
+  question: What convective triggering change was used in the E3SM single-column model to improve the
+    diurnal cycle of precipitation?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-13-4443-2020
+  reference_answer: A revised convective triggering function from Xie et al. (2019) combining dynamic
+    convective available potential energy (dCAPE) and the unrestricted launch level (ULL). dCAPE prevents
+    convection from activating too early in the afternoon and ULL improves elevated nocturnal convection.
+  evidence: (dCAPE) and the unrestricted launch level (ULL).
+- id: teacher-0012
+  question: What forcing was used for the E3SM SCM diurnal-cycle precipitation experiment at the ARM Southern
+    Great Plains site?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-13-4443-2020
+  reference_answer: Version 2 of the continuous forcing from the ARM SGP site spanning 2004 to 2015, using
+    only the warm season from 1 May through 31 August of each year.
+  evidence: season from 1 May through 31 August of each year
+- id: teacher-0054
+  question: What does the Kokkos EcoSystem provide on top of the Kokkos Core Programming Model?
+  category: paper
+  expect_paths:
+  - 10.1109/mcse.2021.3098509
+  reference_answer: Math libraries, interoperability with Python and Fortran, and tools for analyzing,
+    debugging, and optimizing applications.
+  evidence: Core Programming Model, the EcoSystem provides math libraries, interoperability capabilities
+- id: teacher-0074
+  question: How much did the BH-FDR method reduce false positives in nightly E3SM reproducibility testing?
+  category: paper
+  expect_paths:
+  - 10.5194/esd-17-23-2026
+  reference_answer: False positives dropped from 7.5% to 1.9%, and BH-FDR removes the need for bootstrapped
+    critical thresholds by using a threshold of 1.
+  evidence: false positives from 7.5 % to 1.9 %.
+- id: teacher-0075
+  question: How expensive is one ultra-low-resolution E3SM ensemble member on Chrysalis for reproducibility
+    testing?
+  category: paper
+  expect_paths:
+  - 10.5194/esd-17-23-2026
+  reference_answer: One member runs on a single node at about 15 wall-seconds per model day, about 1 h
+    45 min per 14-month simulation.
+  evidence: one ensemble member runs on a single node in approximately 15 wall-seconds per model day or
+    about 1 h
+- id: teacher-0086
+  question: How do you generate forcing for the E3SM single-column model replay mode?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-13-4443-2020
+  reference_answer: Configure the GCM run with the single directive -e3sm_replay, which generates forcing
+    to replay a column at every E3SM time step.
+  evidence: that will generate the appropriate forcing to replay a column at every E3SM time step.
+- id: teacher-0087
+  question: Which inputs are needed to replay a column with the E3SM SCM scripts?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-13-4443-2020
+  reference_answer: The E3SM-generated forcing file, the initial condition file, the latitude and longitude
+    to simulate, and the start date and run duration.
+  evidence: initial condition ﬁle, the latitude and longitude we wish to
+- id: teacher-0092
+  question: What speedups did the CFIO I/O library give for climate models at 0.1 degree resolution?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-7-93-2014
+  reference_answer: With about 1000 cores, CFIO reduced running time by factors of 7.9, 4.6, and 2.0 for
+    POP, CICE, and LICOM versus serial I/O.
+  evidence: time by factors of 7.9, 4.6 and 2.0 for POP, CICE, and LI-
+- id: teacher-0093
+  question: How does the CFIO library overlap I/O with computation?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-7-93-2014
+  reference_answer: It uses an I/O forwarding technique with a client-server architecture to automatically
+    overlap I/O and computing.
+  evidence: forwarding technique with client–sever architecture to provide automatic overlapping of I/O
+    and computing.
+- id: teacher-0108
+  question: How much faster is Omega-V0 than MPAS-Ocean?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-19-3569-2026
+  reference_answer: 1.4x on AMD EPYC CPU, 3.1x on Perlmutter NVIDIA A100 GPU, and 47x on Frontier AMD
+    MI250X.
+  evidence: MPAS-Ocean on the AMD EPYC CPU, 3.1x× faster with
+- id: teacher-0109
+  question: What limits the dominant computeTracerTendenciesOnly kernel in Omega on an NVIDIA A100?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-19-3569-2026
+  reference_answer: It is memory-bound with arithmetic intensity of about 2 FLOP/byte, achieving 1.60
+    TFLOPS (about 21% of FP64 peak) and about 40% of total kernel time.
+  evidence: in the memory-bound regime with an arithmetic intensity
+- id: teacher-0121
+  question: How do you avoid race conditions in a Kokkos parallel_for scatter?
+  category: paper
+  expect_paths:
+  - 10.1109/mcse.2021.3098509
+  reference_answer: Request the Atomic memory trait on the View (MemoryTraits<Atomic>) so updates are
+    atomic.
+  evidence: we request the Atomic memory trait so
+- id: teacher-0122
+  question: What advantages does Kokkos Kernels have over vendor math libraries?
+  category: paper
+  expect_paths:
+  - 10.1109/mcse.2021.3098509
+  reference_answer: It supports arbitrary scalar types, mixed precision, and arbitrary data layouts, deducing
+    execution space from arguments.
+  evidence: functions support arbitrary scalar types, mixed
+- id: teacher-0149
+  question: How does Omega's time per timestep compare with MPAS-Ocean on Frontier GPUs for the 2048 x
+    2048 x 96 case on four nodes?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-19-3569-2026
+  reference_answer: On Frontier with GPUs, Omega takes 0.18 s per timestep versus 8.5 s for MPAS-Ocean;
+    on CPUs only, Omega takes 8.7 s versus 12.1 s.
+  evidence: WC time/timestep s, full node Omega 8.7 0.18 4.3 0.18 8.5 1.4
+- id: teacher-0150
+  question: How much better is Omega's throughput per watt on Frontier GPUs than on Frontier CPUs?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-19-3569-2026
+  reference_answer: For the 2048 x 2048 x 96 test, Omega on Frontier GPU+CPU achieves 5.25 times the throughput
+    per watt of Omega CPU-only, while MPAS-Ocean on GPUs reaches only 0.11.
+  evidence: Throughput per watt Omega 1.00 5.25 1.00 3.89 1.00 1.15
+- id: teacher-0163
+  question: How is the short-term hindcast approach configured for the E3SM version 1 single-column model?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-13-4443-2020
+  reference_answer: The SCM is initialized every day at 00:00 Z and run for 2 days with prescribed large-scale
+    forcing and surface fluxes and no nudging; the 24-48 h forecasts are combined into a continuous time
+    series.
+  evidence: 'The SCM is initiated every day at 00:00 Z and run for
+
+    2 d, with prescribed large-scale forcing and surface turbulent'
+- id: teacher-0164
+  question: Is the E3SM SCM replay option bit-for-bit with the full GCM column?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-13-4443-2020
+  reference_answer: No; the SCM applies the net dynamics tendency with forward Euler rather than the GCM's
+    sub-stepped loops, so roundoff-level differences occur.
+  evidence: Though the E3SM SCM replay option is accurate, it cannot provide a fully bit-by-bit representation
+    of a GCM column.
+- id: teacher-0201
+  question: In the CFIO I/O forwarding library, how does the ratio argument of cfio_init determine the
+    number of I/O processes?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-7-93-2014
+  reference_answer: cfio_init(LAT_PROC, LON_PROC, ratio) takes the ratio of computing to I/O processes;
+    running with N processes gives N/ratio I/O processes.
+  evidence: 'If we run the example application with N processes, there will be N/ratio
+
+    processes acting as I/O processes.'
+- id: teacher-0202
+  question: What changes are needed to port a netCDF-based model to the CFIO library?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-7-93-2014
+  reference_answer: Only a few configuration calls need to be added and the "nf90" prefix of netCDF Fortran
+    90 calls switched to "cfio"; all CFIO functions are collective.
+  evidence: 'all CFIO functions are deﬁned as collective I/O
+
+    operations'
+- id: teacher-0205
+  question: Should the E3SM single-column model be run in hindcast/free-running mode or nudged to observations
+    to replicate E3SM behavior?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-13-4443-2020
+  reference_answer: Hindcast or free-running mode should be used to replicate E3SM behavior, since biases
+    develop naturally; nudging may deviate from the full GCM but can help when implementing a parameterization
+    while avoiding compensating errors.
+  evidence: 'it should
+
+    therefore be used if trying to replicate E3SM behavior'
+- id: teacher-0206
+  question: When is the E3SM SCM replay mode useful?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-13-4443-2020
+  reference_answer: Replay mode faithfully replicates a column of the GCM (though not bit-for-bit) and
+    is useful for regimes or regions not covered by the E3SM case library, and for investigating model
+    instabilities efficiently.
+  evidence: 'This mode is useful when trying to simulate a particular regime or region that the extensive
+    E3SM case library
+
+    does not cover.'
+- id: teacher-0261
+  question: How can a Fortran application such as an E3SM component use Kokkos?
+  category: paper
+  expect_paths:
+  - 10.1109/mcse.2021.3098509
+  reference_answer: Through the Fortran Language Compatibility Layer (FLCL), which provides Fortran bindings
+    for Kokkos initialize and finalize and for allocating Views or wrapping existing Fortran arrays. FLCL
+    uses an nd_array structure, a C representation of a Kokkos::View.
+  evidence: 'FLCL introduces the nd_array
+
+    structure, which is a C representation of a Kokkos
+
+    ::View.'
+- id: teacher-0262
+  question: What does pyKokkos-base provide for Python users of Kokkos?
+  category: paper
+  expect_paths:
+  - 10.1109/mcse.2021.3098509
+  reference_answer: pyKokkos-base provides Python bindings for Kokkos::initialize() and Kokkos::finalize(),
+    for Kokkos::View and Kokkos::DynRankView (convertible to and from NumPy arrays), and for Kokkos Tools.
+  evidence: 'the view data structures can be
+
+    converted to and from NumPy arrays'
+- id: teacher-0284
+  question: What terms do the Omega-V0 ocean model momentum equations include beyond the textbook shallow
+    water equations?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-19-3569-2026
+  reference_answer: Omega-V0 adds Laplacian and biharmonic dissipation, quadratic bottom drag and wind
+    forcing to the momentum equation, plus a thickness-weighted passive tracer equation; it includes no
+    vertical advection or diffusion.
+  evidence: 'we have added Laplacian and biharmonic dissipation to the
+
+    momentum equation, along with quadratic bottom drag and
+
+    wind forcing.'
+- id: teacher-0285
+  question: What is the typical value of the bottom drag coefficient in Omega?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-19-3569-2026
+  reference_answer: The bottom drag coefficient CD is a constant with units of m^-1, typically 0.001.
+  evidence: CD bottom drag m−1 constant typically 0.001
+- id: teacher-0301
+  question: What soil dataset was used for the E3SM Land Model inter-grid-cell lateral flow study, and
+    how was it aggregated?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-17-143-2024
+  reference_answer: Soilgrid v2 data at an original 250 m resolution were used, and soil, elevation and
+    LAI data were aggregated to 1 km with area-weighted averaging.
+  evidence: 'we used the Soilgrid v2 data with an original resolution of
+
+    250 m'
+- id: teacher-0302
+  question: How was land cover aggregated to 1 km for the ELM lateral flow model setup?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-17-143-2024
+  reference_answer: Land cover data (MODIS 500 m, year 2005) were aggregated to 1 km using majority resampling,
+    while other datasets used area-weighted averaging.
+  evidence: 'the land
+
+    cover data were aggregated to 1 km using the majority resampling method'
+- id: teacher-0355
+  question: Which false discovery rate correction is used for E3SM climate reproducibility testing, and
+    why?
+  category: paper
+  expect_paths:
+  - 10.5194/esd-17-23-2026
+  reference_answer: The Benjamini-Hochberg (BH) FDR correction, applied via the statsmodels Python package,
+    because it controls Type I error inflation from multiple tests while having more power than Bonferroni
+    or Benjamini-Yekutieli corrections.
+  evidence: 'Here,
+
+    we use the Benjamini-Hochberg (BH) FDR correction approach'
+- id: teacher-0356
+  question: When is the global null hypothesis rejected in BH-FDR reproducibility testing?
+  category: paper
+  expect_paths:
+  - 10.5194/esd-17-23-2026
+  reference_answer: It is rejected if any local p value is rejected, i.e. if k ≥ 1, with the FDR limit
+    q* typically set to 5%; the critical number of fields rejecting is one.
+  evidence: Thus, the global null hypothesis is rejected if any p value is rejected, said another way,
+    if k≥ 1.
+- id: teacher-0358
+  question: How did the false positive rate of BH-FDR compare with MVK in E3SM nightly reproducibility
+    testing?
+  category: paper
+  expect_paths:
+  - 10.5194/esd-17-23-2026
+  reference_answer: Over 53 nightly tests, BH-FDR had a false positive rate of 1.9% (1 of 53) versus 7.5%
+    (4 of 53) for MVK.
+  evidence: 'FDR has a reduced false positive rate of 1.9 % (1 of 53 tests)
+
+    as compared to 7.5 % (4 of 53 tests) for MVK.'
+- id: teacher-0359
+  question: How is bit-for-bit reproducibility of E3SM established during nightly testing?
+  category: paper
+  expect_paths:
+  - 10.5194/esd-17-23-2026
+  reference_answer: A suite of bit-for-bit tests runs each night under a variety of conditions; when these
+    pass, any MVK or BH-FDR failure that day is known to be a false positive.
+  evidence: 'Bit-for-bit reproducibility
+
+    is ascertained by a suite of bit-for-bit tests that are run each
+
+    night'
+- id: teacher-0368
+  question: How does Kokkos-based HOMMEXX compare with the original Fortran HOMME on CPUs?
+  category: paper
+  expect_paths:
+  - 10.1109/mcse.2021.3098509
+  reference_answer: The HOMMEXX team found the Kokkos-based code to be on par with or slightly faster
+    than the original HOMME on CPU-based systems.
+  evidence: found it to be onpar or slightly faster on CPU based systems.
+- id: teacher-0369
+  question: What relative efficiency does HOMMEXX achieve across architectures?
+  category: paper
+  expect_paths:
+  - 10.1109/mcse.2021.3098509
+  reference_answer: Dividing 1536-element performance by each node's peak memory bandwidth and normalizing
+    by the Haswell node gives a relative efficiency of 0.5 to 1, indicating a high level of performance
+    portability.
+  evidence: 'results in a relative
+
+    efﬁciency of 0.5 to 1'
+- id: teacher-0429
+  question: What speedup did CFIO give for POP at 1280 computing processes?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-7-93-2014
+  reference_answer: With 1280 computing processes and 32 I/O processes, POP runtime dropped from 3246
+    s to 471 s (6.9x); with 64 I/O processes it dropped further to 413 s (7.9x).
+  evidence: overall running time of POP decreased from 3246 s to 471 s
+- id: teacher-0430
+  question: Why does CFIO use synchronous communication by default?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-7-93-2014
+  reference_answer: With asynchronous communication, computing time grew much larger than the no-I/O case
+    at scale (1101 s at 1280 processes, about 3x) due to conflicts between I/O forwarding and computation,
+    so synchronous communication was chosen as the default.
+  evidence: we chose to use synchronous communication as our
+- id: teacher-0447
+  question: Why do Omega performance results on regular hexagon grids carry over to unstructured spherical
+    meshes?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-19-3569-2026
+  reference_answer: The regular hexagon grid is still treated as unstructured data with indirect addressing,
+    so performance is equivalent; it is used because cell counts can be easily scaled by factors of two.
+  evidence: is still treated as unstructured data with indirect addressing.
+- id: teacher-0448
+  question: How large is the low-resolution global MPAS-Ocean E3SM domain compared with Omega performance
+    test domains?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-19-3569-2026
+  reference_answer: The LR MPAS-Ocean domain has 235 thousand horizontal cells with 64 layers, while the
+    Omega test domains have about one million (1024x1024x96) and four million (2048x2048x96) horizontal
+    cells.
+  evidence: 235 thousand horizontal cells by 64 vertical layers
+- id: teacher-0449
+  question: What is ELMlat and how was it benchmarked?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-17-143-2024
+  reference_answer: ELMlat is a lateral subsurface flow model for unsaturated and saturated zones in ELMv2.0,
+    benchmarked against PFLOTRAN on convergent, divergent and tilted V-shaped hillslopes; top-10-layer
+    soil moisture MAEs were within 1% +/- 3% and water table depth MAEs within +/-0.2 m.
+  evidence: the MAEs of water table depth were within ±0.2 m
+- id: teacher-0450
+  question: How much did lateral groundwater flow in ELMlat change simulated surface soil temperature?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-17-143-2024
+  reference_answer: In lowland areas with shallow water tables, annual surface soil temperature differed
+    by 0.3-0.4 C between ELMv2.0 and ELMlat.
+  evidence: temperature could reach 0.3–0.4 ◦C between ELMv2.0 and
+- id: teacher-0467
+  question: How large is unsaturated lateral flow compared to saturated lateral flow in ELMlat for the
+    Little Washita watershed?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-17-143-2024
+  reference_answer: Unsaturated lateral flow is about 1e-8 mm/s versus about 1e-4 mm/s for saturated flow,
+    but excluding unsaturated flow still changes simulated water table depth by about +/-0.04 m.
+  evidence: while the magnitude of saturated ﬂow is at ∼ 10−4 mm s−1
+- id: teacher-0492
+  question: What anisotropic ratios were used for the ELMlat versus PFLOTRAN hillslope benchmarks?
+  category: paper
+  expect_paths:
+  - 10.5194/gmd-17-143-2024
+  reference_answer: The convergent and divergent hillslopes used an anisotropic ratio of 10, while the
+    V-shaped hillslope used a ratio of 1.
+  evidence: For the V-shaped hillslope, the anisotropic ratio is 1.
+- id: teacher-0493
+  question: How expensive is the 30-member ensemble used for E3SM nightly climate reproducibility testing
+    with BH-FDR?
+  category: paper
+  expect_paths:
+  - 10.5194/esd-17-23-2026
+  reference_answer: Each member uses one node, so a 30-member ensemble uses 30 nodes for 1 h 45 min, about
+    53 node-hours; developers may increase the size for more statistical power.
+  evidence: so a 30 member ensemble uses 30 nodes for 1 h 45 min, or
+- id: teacher-0494
+  question: On which E3SM resolution was the BH-FDR reproducibility test evaluated?
+  category: paper
+  expect_paths:
+  - 10.5194/esd-17-23-2026
+  reference_answer: It was rigorously applied to the ultra-low resolution model, with only a single test
+    at higher resolution; consistent results across resolutions suggest validity for production configurations.
+  evidence: ultra-low resolution version of the model, which is not used

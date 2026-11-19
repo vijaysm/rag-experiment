@@ -57,7 +57,7 @@ def templates(kind: str, key: str, d: dict):
                f"`{key}` ({d.get('type')}, namelist group `{d.get('group')}`): {d['desc']}")
 
 
-def main() -> None:
+def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default="data/kb.sqlite")
     ap.add_argument("--out", default="data/sft/e3sm_facts.jsonl")
@@ -65,16 +65,24 @@ def main() -> None:
     ap.add_argument("--p-no-gold", type=float, default=0.1,
                     help="fraction of examples with the gold passage removed (teaches 'I don't know')")
     ap.add_argument("--seed", type=int, default=0)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     rng = random.Random(args.seed)
     db = sqlite3.connect(args.db)
     facts = db.execute("SELECT kind, key, path, line, data FROM facts").fetchall()
     fact_text = {(p, ln): t for p, ln, t in db.execute(
         "SELECT path, start_line, text FROM chunks WHERE kind='fact'")}
-    pool = [r[0] for r in db.execute(
-        "SELECT title || char(10) || substr(text, 1, 1500) FROM chunks "
-        "WHERE kind IN ('doc','config','code') ORDER BY random() LIMIT 5000")]
+    # Distractors: a seeded sample (SQL random() would ignore --seed and change the set each run).
+    ids = [r[0] for r in db.execute(
+        "SELECT rowid FROM chunks WHERE kind IN ('doc','config','code') ORDER BY rowid")]
+    ids = rng.sample(ids, k=min(5000, len(ids)))
+    pool = []
+    for i in range(0, len(ids), 500):
+        part = ids[i : i + 500]
+        rows = dict(db.execute(
+            "SELECT rowid, title || char(10) || substr(text, 1, 1500) FROM chunks "
+            f"WHERE rowid IN ({','.join('?' * len(part))})", part).fetchall())
+        pool += [rows[r] for r in part]
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

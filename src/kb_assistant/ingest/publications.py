@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from ..chunking import Chunk
+from ..chunking import Chunk, _window
 from ..config import SourceConfig
 from .oa import license_tier, normalize_license, pdf_candidates, title_matches
 
@@ -409,7 +409,16 @@ def ingest_publications(src: SourceConfig, domain: str):
             if len(text.strip()) < 200:
                 continue
             label = f"p.{page_no}" if unit == "page" else f"part {page_no}"
-            yield Chunk(domain=domain, source=src.name, kind="paper", path=key,
-                        title=f"{p.get('title', '')} ({label})", text=text.strip(),
-                        start_line=page_no, end_line=page_no, url=url,
-                        acl_group=src.acl_group, meta={**meta, unit: page_no})
+            # A long page is split at line boundaries into pieces of at most MAX_CHARS,
+            # each still cited by its page, so the prompt never cuts a passage short.
+            lines = text.strip().splitlines()
+            spans = _window(1, len(lines), label, lines)
+            for n, sp in enumerate(spans, 1):
+                piece = "\n".join(lines[sp.start - 1 : sp.end]).strip()
+                if not piece:
+                    continue
+                tag = label if len(spans) == 1 else f"{label}, piece {n}/{len(spans)}"
+                yield Chunk(domain=domain, source=src.name, kind="paper", path=key,
+                            title=f"{p.get('title', '')} ({tag})", text=piece,
+                            start_line=page_no, end_line=page_no, url=url,
+                            acl_group=src.acl_group, meta={**meta, unit: page_no})

@@ -27,7 +27,13 @@ answer, say you don't know and suggest where to ask. Show shell commands
 have run them. Mention the E3SM version a passage comes from when it matters."""
 
 
-def format_context(hits: list[Hit], max_chars: int = 2500) -> str:
+def format_context(hits: list[Hit], max_chars: int | None = None) -> str:
+    """Numbered passages for the prompt. Truncation matches the chunker's cap, so a
+    chunk that retrieval scored is shown in full; only a chunk made of one over-long
+    line, which the chunker cannot split, is cut."""
+    from .chunking import MAX_CHARS
+
+    max_chars = max_chars or MAX_CHARS
     blocks = []
     for i, h in enumerate(hits, 1):
         c = h.chunk

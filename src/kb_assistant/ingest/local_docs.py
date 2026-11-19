@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+
 import yaml
 
 from ..chunking import Chunk, split_markdown, _window
 from ..config import SourceConfig
 from . import iter_files
+
+log = logging.getLogger(__name__)
 
 
 def _pdf_pages(path) -> list[str]:
@@ -14,7 +18,19 @@ def _pdf_pages(path) -> list[str]:
         from pypdf import PdfReader
     except ImportError as e:  # pragma: no cover
         raise RuntimeError("PDF ingestion needs pypdf; reinstall with `pip install -e .`") from e
-    return [(p.extract_text() or "") for p in PdfReader(str(path)).pages]
+    try:
+        pages = list(PdfReader(str(path)).pages)
+    except Exception as e:  # truncated or corrupt file: skip it, keep indexing the rest
+        log.warning("%s: unreadable PDF, skipped: %s", path, e)
+        return []
+    texts = []
+    for i, page in enumerate(pages, 1):
+        try:
+            texts.append(page.extract_text() or "")
+        except Exception as e:  # one bad page (e.g. pypdf's stream limits) must not stop indexing
+            log.warning("%s: page %d skipped, text extraction failed: %s", path, i, e)
+            texts.append("")  # keep page numbers aligned for citations
+    return texts
 
 
 def _sidecar(path) -> tuple[dict, str]:
@@ -60,7 +76,7 @@ def ingest_local_docs(src: SourceConfig, domain: str):
         spans = (
             split_markdown(lines, abs_path.stem)
             if rel.endswith(".md")
-            else _window(1, len(lines), abs_path.stem)
+            else _window(1, len(lines), abs_path.stem, lines)
         )
         for sp in spans:
             body = "\n".join(lines[sp.start - 1 : sp.end]).strip()

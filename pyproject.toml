@@ -28,3 +28,7 @@ kb = "kb_assistant.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+# data/repos holds cloned E3SM/CIME/MOAB checkouts with test suites of their own.
+testpaths = ["tests"]

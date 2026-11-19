@@ -59,7 +59,8 @@ PROSE_KINDS = ["doc", "paper", "wiki"]
 def _same_passage(c: Chunk) -> str:
     """One passage indexed under two domains (e.g. a MOAB wiki page in both the
     e3sm and moab bundles) is one search result."""
-    return f"{c.url}|{c.path}|{c.start_line}|{c.end_line}" if c.url else c.id
+    # The title separates pieces of one paper page, which share url, path and lines.
+    return f"{c.url}|{c.path}|{c.start_line}|{c.end_line}|{c.title}" if c.url else c.id
 
 
 @dataclass

@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 
 MAX_LINES = 120  # hard cap per chunk; long sections are windowed
+MAX_CHARS = 2400  # and a character cap, for files with long lines (XML, tables); see llm.format_context
 OVERLAP = 10
 
 
@@ -49,17 +50,35 @@ class Span:
     end: int  # 1-based inclusive
 
 
-def _window(start: int, end: int, title: str) -> list[Span]:
-    """Break [start, end] into MAX_LINES windows with OVERLAP."""
-    if end - start + 1 <= MAX_LINES:
+def _window(start: int, end: int, title: str, lines: list[str] | None = None) -> list[Span]:
+    """Break [start, end] into windows of at most MAX_LINES lines and, when the
+    text is given, at most MAX_CHARS characters. Windows end on line boundaries so
+    line citations stay exact; a single line longer than MAX_CHARS is kept whole.
+    Consecutive windows overlap by up to OVERLAP lines (less for short windows)."""
+    def size(a: int, b: int) -> int:
+        return sum(len(x) + 1 for x in lines[a - 1 : b]) if lines is not None else 0
+
+    if end - start + 1 <= MAX_LINES and size(start, end) <= MAX_CHARS:
         return [Span(title, start, end)]
     spans, s, part = [], start, 1
     while s <= end:
         e = min(s + MAX_LINES - 1, end)
+        if lines is not None:
+            budget, e = 0, s - 1
+            while e < min(s + MAX_LINES - 1, end):
+                budget += len(lines[e]) + 1
+                if budget > MAX_CHARS and e >= s:
+                    break
+                e += 1
+            e = max(e, s)  # a single over-long line is its own window
         spans.append(Span(f"{title} (part {part})", s, e))
         if e == end:
             break
-        s, part = e - OVERLAP + 1, part + 1
+        overlap = min(OVERLAP, (e - s + 1) // 4)
+        nxt = max(e - overlap + 1, s + 1)
+        if lines is not None and size(nxt, e + 1) > MAX_CHARS:
+            nxt = e + 1  # the next line does not fit after the overlap: start fresh
+        s, part = nxt, part + 1
     return spans
 
 
@@ -88,7 +107,7 @@ def split_markdown(lines: list[str], doc_title: str) -> list[Span]:
         if end < ln:
             continue
         path = " > ".join(t for _, t in stack)
-        spans.extend(_window(ln, end, path))
+        spans.extend(_window(ln, end, path, lines))
     return spans
 
 
@@ -120,7 +139,7 @@ def split_rst(lines: list[str], doc_title: str) -> list[Span]:
         end = heads[idx + 1][0] - 1 if idx + 1 < len(heads) else len(lines)
         if end < ln:
             continue
-        spans.extend(_window(ln, end, " > ".join(t for _, t in stack)))
+        spans.extend(_window(ln, end, " > ".join(t for _, t in stack), lines))
     return spans
 
 
@@ -155,13 +174,13 @@ def split_code(lines: list[str], lang: str, file_title: str) -> list[Span]:
             if m and not line.startswith((" ", "\t", "#")):
                 starts.append((i, m.group(1)))
     if not starts:
-        return _window(1, len(lines), file_title)
+        return _window(1, len(lines), file_title, lines)
     spans: list[Span] = []
     if starts[0][0] > 1:
-        spans.extend(_window(1, starts[0][0] - 1, f"{file_title} (header)"))
+        spans.extend(_window(1, starts[0][0] - 1, f"{file_title} (header)", lines))
     for idx, (ln, name) in enumerate(starts):
         end = starts[idx + 1][0] - 1 if idx + 1 < len(starts) else len(lines)
-        spans.extend(_window(ln, end, f"{file_title}: {name}"))
+        spans.extend(_window(ln, end, f"{file_title}: {name}", lines))
     return spans
 
 
@@ -192,5 +211,5 @@ def split_file(lines: list[str], path: str, title: str) -> tuple[str, list[Span]
     if lang in ("fortran", "python", "cpp"):
         return "code", split_code(lines, lang, title)
     if lang == "xml":
-        return "config", _window(1, len(lines), title)
-    return "code", _window(1, len(lines), title)
+        return "config", _window(1, len(lines), title, lines)
+    return "code", _window(1, len(lines), title, lines)
