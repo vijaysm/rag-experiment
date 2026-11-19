@@ -7,6 +7,7 @@ import logging
 from .config import DomainConfig
 from .embeddings import Embedder
 from .ingest.cime_xml import ingest_structured
+from .ingest.confluence import ingest_confluence
 from .ingest.git_repo import ingest_git_repo, repo_revision
 from .ingest.local_docs import ingest_local_docs
 from .ingest.publications import ingest_publications
@@ -18,6 +19,7 @@ CONNECTORS = {
     "git_repo": ingest_git_repo,
     "local_docs": ingest_local_docs,
     "publications": ingest_publications,
+    "confluence": ingest_confluence,
 }
 
 

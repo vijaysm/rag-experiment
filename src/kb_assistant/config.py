@@ -11,7 +11,7 @@ import yaml
 @dataclass
 class SourceConfig:
     name: str
-    type: str  # git_repo | local_docs | publications
+    type: str  # git_repo | local_docs | publications | confluence
     local_path: Path
     url: str = ""
     acl_group: str = "public"

@@ -46,6 +46,18 @@ sources:
       - "iMOAB coupler E3SM"
     max_results: 200
 
+  # MOAB-related pages from any space of the E3SM Confluence (see e3sm.yaml).
+  # Meeting notes are left out: they are numerous and mostly status chatter.
+  - name: moab-confluence
+    type: confluence
+    url: https://e3sm.atlassian.net/wiki
+    local_path: data/confluence/moab
+    acl_group: e3sm-internal
+    cql: >-
+      type = page AND (title ~ "MOAB" OR text ~ "mbtempest" OR text ~ "iMOAB"
+      OR text ~ "driver-moab") AND NOT title ~ "Meeting notes"
+      ORDER BY lastmodified DESC
+
 structured:
   repo: MOAB
   tool_options:
