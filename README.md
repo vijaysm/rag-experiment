@@ -1,21 +1,30 @@
-# E3SM knowledge assistant (MCP server + retrieval)
+# E3SM + MOAB knowledge assistant (MCP server + retrieval)
 
-An MCP server that answers E3SM questions from an index of the E3SM repository
-(docs, CIME XML configs, code) and, later, manuscripts, Slack and Confluence.
-Every result carries a GitHub permalink at the indexed commit so answers can cite
-their source. Designed so MOAB can be added as a second domain
-(`config/domains/moab.yaml`) without code changes.
+An MCP server that answers E3SM and MOAB questions from an index of the E3SM
+and MOAB repositories (docs, CIME XML configs, MOAB tools and the iMOAB API,
+code) and a citable catalog of publications. Slack and Confluence come later.
+
+**Every result carries a citation**: `cite` (readable reference) and `url`
+(a GitHub/Bitbucket permalink at the indexed commit, or a DOI for papers). The
+server instructions and the `kb ask` prompt require answers to cite retrieved
+results inline as `[n]` and never to cite anything that was not retrieved.
+
+Each knowledge domain is a YAML file in `config/domains/` (`e3sm.yaml`,
+`moab.yaml`); all of them are loaded unless you pass `--domain`.
 
 ## Quick start
 
 ```bash
-pip install -e .                      # Python >= 3.10
+pip install -e '.[pdf]'               # Python >= 3.10
 git clone --depth 1 https://github.com/E3SM-Project/E3SM data/repos/E3SM
+git clone --depth 1 https://bitbucket.org/fathomteam/moab.git data/repos/MOAB
+kb papers fetch --mailto you@anl.gov  # build publication catalogs (OpenAlex), see below
 kb -v ingest                          # writes data/kb.sqlite
 kb search "how do I generate mapping files for a new grid"
 kb lookup grid ne30pg2_r05_IcoswISC30E3r5
-kb lookup machine pm-cpu
-kb eval eval/e3sm_seed.yaml           # retrieval recall@k on the seed questions
+kb lookup tool_option "mbtempest --order"
+kb lookup api iMOAB_LoadMesh
+kb eval eval/e3sm_seed.yaml && kb eval eval/moab_seed.yaml
 ```
 
 ## Use it from Claude, Claude Code or an IDE (stdio)
@@ -45,7 +54,9 @@ your lab's SSO or an SSH tunnel; it has no auth of its own yet).
 | `lookup_grid(alias)` | Grid alias -> component grids and mask |
 | `lookup_machine(name)` | `config_machines.xml` entry: compilers, MPI libs, tasks per node, inputdata/scratch roots, batch system |
 | `lookup_namelist_variable(name, component)` | Type, group, valid values, description |
-| `read_file(path, start_line, end_line)` | Read more of an indexed file (max 400 lines; no path traversal) |
+| `lookup_tool_option(tool, option)` | MOAB tool flags parsed from source, e.g. `mbtempest --order` (omit option to list all) |
+| `lookup_api(name)` | Documented iMOAB functions: brief, parameters, collective/local, signature |
+| `read_file(path, start_line, end_line, source)` | Read more of an indexed file in `E3SM` or `MOAB` (max 400 lines; no path traversal); returns a permalink |
 | `list_sources()` | What is indexed and at which commit |
 
 ## Use it with an open-weight model (e.g. Gemma) on your GPU node
@@ -73,17 +84,29 @@ kb ingest --embed
 
 ## Adding sources
 
-* **Manuscripts:** put PDFs / Markdown / text under `data/manuscripts/` and run
-  `kb ingest --only manuscripts` (needs `pip install -e '.[pdf]'`). Each PDF page
-  becomes a citable chunk.
+* **Publications** (`type: publications` sources `e3sm-papers`, `moab-papers`):
+  Google Scholar has no API and its terms forbid automated crawling, so the
+  catalog is built from [OpenAlex](https://openalex.org), which indexes the same
+  literature with DOIs, abstracts and open-access PDF links:
+  ```bash
+  kb papers fetch --mailto you@anl.gov        # run the queries in each domain YAML
+  kb papers import-bib --bib scholar.bib      # add a Google Scholar / Zotero BibTeX export
+  kb papers pdfs                              # download open-access PDFs (optional)
+  kb papers list                              # print formatted citations
+  kb ingest --only e3sm-papers moab-papers
+  ```
+  Each paper becomes a chunk with its citation and DOI; downloaded PDFs add one
+  chunk per page, cited as "Author et al. (year) ..., p.N". The catalog
+  (`data/publications/*.jsonl`) is plain JSONL you can review and edit.
+* **Your own manuscripts/talks:** put PDFs / Markdown / text under
+  `data/manuscripts/` and add `<file>.meta.yaml` (doi, title, authors, year,
+  venue) so they cite properly; then `kb ingest --only manuscripts`.
 * **More repos** (CIME, e3sm_diags, zppy, E3SM Unified, Polaris ...): add another
-  `git_repo` entry to `config/domains/e3sm.yaml`.
+  `git_repo` entry to a domain YAML. GitHub and Bitbucket permalinks are supported.
 * **Slack / Confluence:** planned as live MCP tools (Rovo MCP with per-user
   OAuth) plus an allow-listed Slack thread indexer; every chunk already has an
   `acl_group`, and the server only returns groups listed in `KB_ACL_GROUPS`
   (default `public`).
-* **MOAB:** copy `e3sm.yaml` to `moab.yaml`, point it at the MOAB repo and docs,
-  and pass `--domain config/domains/moab.yaml` (repeatable).
 
 ## Fine-tuning
 
@@ -93,17 +116,20 @@ facts into retrieval-aware (RAFT-style) training examples with citations.
 ## Layout
 
 ```
-config/domains/e3sm.yaml     sources + structured XML for the E3SM domain
+config/domains/e3sm.yaml     E3SM repo, CIME facts, e3sm-papers, manuscripts
+config/domains/moab.yaml     MOAB repo, mbtempest/iMOAB facts, moab-papers
 src/kb_assistant/
   ingest/git_repo.py         docs, configs, code -> chunks with GitHub permalinks
   ingest/cime_xml.py         compsets, grids, machines, namelists -> exact facts
+  ingest/source_facts.py     MOAB tool options (addOpt) and iMOAB API docs -> exact facts
+  ingest/publications.py     OpenAlex / BibTeX -> citable paper catalog -> chunks
   ingest/local_docs.py       manuscripts (PDF per page, Markdown by section)
   chunking.py                heading-aware Markdown, Fortran/C++/Python unit splitting
   store.py                   SQLite FTS5 (BM25) + vectors + facts; hybrid search
   server.py                  MCP server
   llm.py                     OpenAI-compatible client for vLLM-served models
   evaluate.py                retrieval recall@k / MRR
-eval/e3sm_seed.yaml          seed questions (replace with real Slack/GitHub ones)
+eval/*_seed.yaml             seed questions per domain (replace with real Slack/GitHub ones)
 finetune/                    SFT dataset builder + notes
 tests/                       python -m unittest discover tests
 ```

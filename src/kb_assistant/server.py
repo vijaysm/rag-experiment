@@ -22,30 +22,42 @@ except ImportError:  # mcp 1.x
 
 from .config import DomainConfig
 from .embeddings import embedder_from_env
+from .ingest.git_repo import blob_url, repo_revision
 from .store import Store
 
 MAX_READ_LINES = 400
 SNIPPET_CHARS = 1500
 
-INSTRUCTIONS = """Knowledge base for E3SM (and related tools). Use `search` for
-free-text questions and the `lookup_*` tools for exact compset, grid, machine
-and namelist facts. Use `read_file` to open more of a file a search hit points
-to. Cite the `url` of every result you rely on. Results carry the E3SM version
-they were indexed from; say so when versions may differ."""
+INSTRUCTIONS = """Knowledge base for E3SM and MOAB: docs, source code, CIME
+configuration, MOAB tools and the iMOAB API, and publications.
+
+Use `search` for free-text questions. Use the `lookup_*` tools for exact facts:
+compsets, grids, machines and namelist variables (E3SM); command-line options
+of MOAB tools such as mbtempest, and iMOAB API functions (MOAB). Use
+`read_file` to open more of a file a result points to.
+
+Citation rules: every result carries `cite` (a readable reference) and `url`
+(a permalink at the indexed commit, or a DOI). Every factual statement in your
+answer must be backed by a result you retrieved, cited inline as [n] with a
+numbered source list of `cite` + `url` at the end. Do not cite anything you did
+not retrieve. If nothing retrieved supports an answer, say so. Results carry the
+version they were indexed from; mention it when versions may differ."""
 
 
 def build_server(db_path: str | Path, domains: list[DomainConfig]):
     store = Store(db_path)
     embedder = embedder_from_env()
     acl = [g.strip() for g in os.environ.get("KB_ACL_GROUPS", "public").split(",") if g.strip()]
-    roots = {s.name: s.local_path.resolve() for d in domains for s in d.sources}
-    mcp = _Server("e3sm-kb", instructions=INSTRUCTIONS)
+    repos = {s.name: s for d in domains for s in d.sources if s.type == "git_repo"}
+    roots = {name: s.local_path.resolve() for name, s in repos.items()}
+    mcp = _Server("e3sm-moab-kb", instructions=INSTRUCTIONS)
 
     def _hit(n, h):
         c = h.chunk
         return {
             "n": n, "title": c.title, "kind": c.kind, "source": c.source, "path": c.path,
             "lines": f"{c.start_line}-{c.end_line}", "version": c.version, "url": c.url,
+            "cite": c.cite, "domain": c.domain,
             "text": c.text[:SNIPPET_CHARS] + ("…" if len(c.text) > SNIPPET_CHARS else ""),
         }
 
@@ -55,8 +67,8 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
         """Hybrid keyword + semantic search over docs, code, configs and papers.
 
         kind: optional filter, one of doc | code | config | fact | paper.
-        source: optional source name, e.g. "E3SM" or "manuscripts".
-        domain: optional domain, e.g. "e3sm" (later "moab").
+        source: optional source name, e.g. "E3SM", "MOAB" or "e3sm-papers".
+        domain: optional domain, "e3sm" or "moab".
         """
         hits = store.search(query, k=min(max(k, 1), 25), embedder=embedder, domain=domain,
                             source=source, kind=kind, acl_groups=acl)
@@ -89,9 +101,28 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
         return rows
 
     @mcp.tool()
+    def lookup_tool_option(tool: str, option: str | None = None) -> list[dict]:
+        """Command-line options of a MOAB tool (e.g. tool="mbtempest", option="order"),
+        parsed from its source. Omit option to list all options of the tool."""
+        if option:
+            rows = store.lookup("tool_option", f"{tool} --{option.lstrip('-')}")
+            if not rows:
+                rows = [r for r in store.lookup("tool_option", option.lstrip("-"))
+                        if r["data"].get("tool") == tool]
+            return rows
+        return store.lookup("tool_option", f"{tool} --", limit=200)
+
+    @mcp.tool()
+    def lookup_api(name: str) -> list[dict]:
+        """Documented C API function (e.g. iMOAB_LoadMesh, iMOAB_ComputeScalarProjectionWeights):
+        brief, parameters, collective/local, and signature."""
+        return store.lookup("api", name)
+
+    @mcp.tool()
     def read_file(path: str, start_line: int = 1, end_line: int | None = None,
                   source: str = "E3SM") -> dict:
-        """Read lines of a file from an indexed repository (max 400 lines per call)."""
+        """Read lines of a file from an indexed repository, "E3SM" or "MOAB"
+        (max 400 lines per call). Returns a permalink to cite."""
         root = roots.get(source)
         if root is None:
             return {"error": f"unknown source {source!r}; known: {sorted(roots)}"}
@@ -102,7 +133,11 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
         start = max(1, start_line)
         end = min(len(lines), end_line or start + MAX_READ_LINES - 1, start + MAX_READ_LINES - 1)
         body = "\n".join(f"{i:6d}  {lines[i - 1]}" for i in range(start, end + 1))
-        return {"path": path, "start_line": start, "end_line": end, "total_lines": len(lines),
+        sha, version = repo_revision(root)
+        rel = target.relative_to(root).as_posix()
+        return {"path": rel, "start_line": start, "end_line": end, "total_lines": len(lines),
+                "url": blob_url(repos[source].url, sha, rel, start, end),
+                "cite": f"{source}: {rel} L{start}-{end}" + (f" @ {version}" if version else ""),
                 "text": body}
 
     @mcp.tool()

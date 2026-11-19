@@ -1,0 +1,47 @@
+# Seed retrieval eval for the MOAB domain, written from MOAB master (Nov 2026).
+# Replace and extend with real user questions about remapping and IC workflows.
+- id: mbtempest-modes
+  question: Which mbtempest --type value computes the overlap mesh with MOAB-native intersection?
+  category: mbtempest
+  expect_paths: [tools/docs/mbtempest.md]
+  expect_text: [OVERLAP_MOAB]
+
+- id: mbtempest-se-to-fv
+  question: How do I compute SE to FV remapping weights with mbtempest?
+  category: mbtempest
+  expect_paths: [tools/docs/mbtempest.md]
+  expect_text: [cgll]
+
+- id: mbtempest-order-option
+  question: What does the mbtempest --order option set?
+  category: mbtempest
+  expect_paths: [tools/mbtempest.cpp]
+  expect_text: [Discretization orders]
+
+- id: mbtempest-dual
+  question: How do I generate the dual of an icosahedral mesh with mbtempest?
+  category: mbtempest
+  expect_text: [dual]
+  expect_paths: [mbtempest]
+
+- id: imoab-loadmesh
+  question: How does iMOAB_LoadMesh exchange ghost layers?
+  category: imoab
+  expect_paths: [src/moab/iMOAB.h]
+  expect_text: [ghost]
+
+- id: imoab-register
+  question: How do I register an application with iMOAB?
+  category: imoab
+  expect_paths: [iMOAB]
+  expect_text: [iMOAB_RegisterApplication]
+
+- id: mbconvert-netcdf
+  question: Can mbconvert convert between NetCDF formats?
+  category: tools
+  expect_paths: [tools/docs/mbconvert.md]
+
+- id: h5m-to-scrip
+  question: How do I convert an h5m mesh to a SCRIP file?
+  category: tools
+  expect_text: [scrip]

@@ -15,7 +15,8 @@ from .store import Hit
 
 SYSTEM_PROMPT = """You are an assistant for {domain_desc}
 Answer ONLY from the numbered context passages. Cite every factual claim with its
-passage number in square brackets, e.g. [2]. If the passages do not contain the
+passage number in square brackets, e.g. [2]; never cite a number that is not in
+the context and never invent references. If the passages do not contain the
 answer, say you don't know and suggest where to ask. Show shell commands
 (create_newcase, xmlchange, case.submit, ...) in code blocks but never claim to
 have run them. Mention the E3SM version a passage comes from when it matters."""
@@ -25,9 +26,7 @@ def format_context(hits: list[Hit], max_chars: int = 2500) -> str:
     blocks = []
     for i, h in enumerate(hits, 1):
         c = h.chunk
-        where = f"{c.path}:{c.start_line}-{c.end_line}" if c.kind != "paper" else c.title
-        ver = f" (version {c.version})" if c.version else ""
-        blocks.append(f"[{i}] {c.title} | {where}{ver}\n{c.text[:max_chars]}")
+        blocks.append(f"[{i}] {c.title} | {c.cite}\n{c.text[:max_chars]}")
     return "\n\n".join(blocks)
 
 
@@ -57,5 +56,6 @@ def answer(question: str, hits: list[Hit], domain_desc: str, **kw) -> str:
     else:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     text = chat(messages, **kw)
-    refs = "\n".join(f"[{i}] {h.chunk.url or h.chunk.path}" for i, h in enumerate(hits, 1))
+    refs = "\n".join(f"[{i}] {h.chunk.cite}" + (f" {h.chunk.url}" if h.chunk.url else "")
+                     for i, h in enumerate(hits, 1))
     return f"{text}\n\nSources:\n{refs}"
