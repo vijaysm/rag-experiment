@@ -13,7 +13,7 @@ def _pdf_pages(path) -> list[str]:
     try:
         from pypdf import PdfReader
     except ImportError as e:  # pragma: no cover
-        raise RuntimeError("PDF ingestion needs `pip install kb-assistant[pdf]`") from e
+        raise RuntimeError("PDF ingestion needs pypdf; reinstall with `pip install -e .`") from e
     return [(p.extract_text() or "") for p in PdfReader(str(path)).pages]
 
 

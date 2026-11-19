@@ -12,13 +12,13 @@ dependencies = [
     "numpy>=1.24",
     "lxml>=4.9",
     "mcp>=1.2",
+    # PDF text: manuscripts, paper full text, and the title check that rejects wrong PDFs.
+    "pypdf>=4",
 ]
 
 [project.optional-dependencies]
 # Local embedding model (e.g. BAAI/bge-m3) for hybrid search.
 embed = ["sentence-transformers>=3"]
-# PDF manuscripts.
-pdf = ["pypdf>=4"]
 # LoRA fine-tuning (finetune/train_lora.py); tested with torch 2.15, transformers 5.22,
 # peft 0.21, trl 1.17.
 train = ["torch>=2.4", "transformers>=4.56", "peft>=0.17", "trl>=0.24", "datasets>=3", "accelerate>=1"]

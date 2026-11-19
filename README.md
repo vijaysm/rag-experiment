@@ -17,7 +17,7 @@ Each knowledge domain is a YAML file in `config/domains/` (`e3sm.yaml`,
 ## Quick start
 
 ```bash
-pip install -e '.[pdf]'               # Python >= 3.10
+pip install -e .                      # Python >= 3.10
 kb repos sync                         # E3SM (GitHub), CIME at E3SM's pin, MOAB (Bitbucket)
 kb papers fetch --mailto you@anl.gov  # build publication catalogs (OpenAlex), see below
 kb -v ingest                          # writes data/kb.sqlite
