@@ -18,8 +18,7 @@ Each knowledge domain is a YAML file in `config/domains/` (`e3sm.yaml`,
 
 ```bash
 pip install -e '.[pdf]'               # Python >= 3.10
-git clone --depth 1 https://github.com/E3SM-Project/E3SM data/repos/E3SM
-git clone --depth 1 https://bitbucket.org/fathomteam/moab.git data/repos/MOAB
+kb repos sync                         # E3SM (GitHub), CIME at E3SM's pin, MOAB (Bitbucket)
 kb papers fetch --mailto you@anl.gov  # build publication catalogs (OpenAlex), see below
 kb -v ingest                          # writes data/kb.sqlite
 kb search "how do I generate mapping files for a new grid"
@@ -28,6 +27,38 @@ kb lookup tool_option "mbtempest --order"
 kb lookup api iMOAB_LoadMesh
 kb eval eval/e3sm_seed.yaml && kb eval eval/moab_seed.yaml
 ```
+
+## Code repositories: E3SM, CIME and MOAB
+
+`kb repos sync` makes shallow (depth 1) checkouts under `data/repos/`:
+
+| Source | Repository | Commit indexed |
+| --- | --- | --- |
+| `E3SM` | github.com/E3SM-Project/E3SM | tip of `ref` (master) |
+| `CIME` | github.com/ESMCI/cime | exactly the commit E3SM pins for its `cime` submodule |
+| `MOAB` | bitbucket.org/fathomteam/moab | tip of `ref` (master) |
+
+CIME is its own source (`submodule_of: E3SM`, `submodule_path: cime`), so CIME
+results cite the CIME repository at the pinned commit, e.g.
+`CIME: CIME/case/case_submit.py L217-305 @ 25fbcb5 (E3SM pin)` with a GitHub
+permalink. Files inside any submodule are skipped when indexing the parent, so
+pointing `local_path` at a recursive checkout does not index them twice.
+
+Every code chunk carries `repo`, `commit`, `path` and a line range; `cite` and a
+permalink (`url`) are built from them, and MCP `search` results return all of it.
+The E3SM index covers docs, `cime_config`, every component's Fortran/C/C++/Python
+sources and namelist/registry XML, both coupler drivers (`driver-moab`,
+`driver-mct`) and `share`; MOAB covers `src`, `tools`, `examples`, `itaps`,
+`pymoab` and docs. Edit `include`/`exclude` in the domain YAML to change that.
+
+Using your own checkout instead (e.g. a full clone with local branches): set
+`local_path` to it. `kb repos sync` never touches a checkout that is not a clean
+shallow clone it made; it reports "skipped" and indexes the files as they are.
+`kb repos status` shows each source's commit and whether CIME matches E3SM's pin.
+
+At the commits above (Nov 2026) indexing takes about 10 s on a laptop-class CPU:
+E3SM ~33k chunks, CIME ~1.8k, MOAB ~5.8k, plus ~4.6k exact facts (~320 MB SQLite
+before embeddings).
 
 **Testing without a GPU first:** see [docs/TESTING.md](docs/TESTING.md) for the
 ladder from a mock model and a laptop-sized Gemma (Ollama) or hosted Gemma, through

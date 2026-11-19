@@ -23,7 +23,18 @@ def repo_revision(root: Path) -> tuple[str, str]:
         return "", ""
     tag = git("describe", "--tags", "--exact-match")
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
-    return sha, tag or f"{branch}@{sha[:7]}"
+    if tag:
+        return sha, tag
+    # A detached checkout (e.g. a submodule pinned by its parent) is named by commit only.
+    return sha, sha[:7] if branch in ("HEAD", "") else f"{branch}@{sha[:7]}"
+
+
+def submodule_paths(root: Path) -> list[str]:
+    """Paths of submodules (gitlinks) in the checkout. Their files belong to another
+    repository and are indexed as their own source, so the parent skips them."""
+    out = subprocess.run(["git", "-C", str(root), "ls-files", "--stage"],
+                         capture_output=True, text=True, check=False).stdout
+    return [line.split("\t", 1)[1] for line in out.splitlines() if line.startswith("160000 ")]
 
 
 def blob_url(base_url: str, sha: str, path: str, start: int, end: int) -> str:
@@ -46,7 +57,12 @@ def ingest_git_repo(src: SourceConfig, domain: str):
             f"  git clone --depth 1 {src.url} {root}"
         )
     sha, version = repo_revision(root)
-    for abs_path, rel in iter_files(root, src.include, src.exclude, src.max_file_kb):
+    parent = src.options.get("submodule_of")
+    if parent and version == sha[:7]:
+        version = f"{sha[:7]} ({parent} pin)"
+    exclude = list(src.exclude) + [f"{p}/**" for p in submodule_paths(root)]
+    meta = {"repo": src.url.removesuffix(".git"), "commit": sha}
+    for abs_path, rel in iter_files(root, src.include, exclude, src.max_file_kb):
         try:
             text = abs_path.read_text(errors="replace")
         except OSError:
@@ -71,4 +87,5 @@ def ingest_git_repo(src: SourceConfig, domain: str):
                 url=blob_url(src.url, sha, rel, sp.start, sp.end),
                 version=version,
                 acl_group=src.acl_group,
+                meta=dict(meta),
             )

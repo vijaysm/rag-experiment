@@ -74,3 +74,23 @@
   question: Where is the P3 microphysics scheme described?
   category: science
   expect_paths: [components/eam/docs/tech-guide/p3.md]
+
+# Code-level items: CIME (indexed from ESMCI/cime at the commit E3SM pins) and
+# the MOAB coupler driver in E3SM.
+- id: cime-xmlchange
+  question: How do I change a case variable with xmlchange before case.setup?
+  category: cime
+  expect_paths: [doc/source/ccs/setting-up-a-case.rst]
+  expect_text: [xmlchange]
+
+- id: cime-case-submit-code
+  question: Which CIME function implements case.submit and handles the batch submission?
+  category: cime
+  expect_paths: [CIME/case/case_submit.py]
+  expect_text: [def submit]
+
+- id: driver-moab-map-init
+  question: How does the MOAB driver read the mapping file for a coupler mapper (moab_map_init_rcfile)?
+  category: coupler
+  expect_paths: [driver-moab/main/seq_map_mod.F90]
+  expect_text: [moab_map_init_rcfile]

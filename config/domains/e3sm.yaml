@@ -6,12 +6,18 @@ description: >
   namelists, pre-processing, diagnostics, and running on DOE LCF systems.
 
 sources:
+  # E3SM code and docs. `kb repos sync` clones it (depth 1); every chunk cites
+  # repo + commit + path + line range with a GitHub permalink at that commit.
+  # Submodules (cime, externals/*, fates, ...) are skipped automatically: their
+  # files belong to other repositories.
   - name: E3SM
     type: git_repo
     url: https://github.com/E3SM-Project/E3SM
     local_path: data/repos/E3SM      # relative to the working directory
+    ref: master                       # branch, tag or commit to sync
     acl_group: public
     include:
+      - "*.md"
       - "docs/**/*.md"
       - "components/*/docs/**/*.md"
       - "cime_config/**/*.xml"
@@ -20,15 +26,63 @@ sources:
       - "components/*/cime_config/**/*.py"
       - "components/*/bld/**/*.xml"
       - "components/**/*.F90"
+      - "components/**/*.f90"
+      - "components/**/*.F"
       - "components/**/*.cpp"
       - "components/**/*.hpp"
+      - "components/**/*.h"
+      - "components/**/*.c"
       - "components/**/*.py"
+      - "components/**/*.md"
       - "components/**/CMakeLists.txt"
+      - "components/mpas-*/src/**/Registry*.xml"
+      # Couplers: the MOAB driver (driver-moab) and the MCT driver.
+      - "driver-*/**/*.F90"
+      - "driver-*/**/*.cpp"
+      - "driver-*/**/*.hpp"
+      - "driver-*/**/*.xml"
+      - "driver-*/**/*.py"
+      - "driver-*/**/CMakeLists.txt"
+      - "share/**/*.F90"
+      - "share/**/*.c"
+      - "share/**/*.h"
+      - "share/**/CMakeLists.txt"
+      - "tools/**/*.py"
+      - "tools/**/*.md"
     exclude:
+      - "externals/**"
       - "**/external/**"
       - "**/externals/**"
       - "**/test*/**"
       - "**/*.min.js"
+    max_file_kb: 400
+
+  # CIME, an E3SM submodule (path `cime`), indexed from github.com/ESMCI/cime at
+  # exactly the commit E3SM pins, so citations point at the CIME repository.
+  - name: CIME
+    type: git_repo
+    url: https://github.com/ESMCI/cime
+    local_path: data/repos/CIME
+    submodule_of: E3SM
+    submodule_path: cime
+    acl_group: public
+    include:
+      - "*.md"
+      - "doc/**/*.rst"
+      - "doc/**/*.md"
+      - "CIME/**/*.py"
+      - "CIME/Tools/*"
+      - "CIME/data/config/**/*.xml"
+      - "CIME/non_py/**/*.F90"
+      - "CIME/non_py/**/*.c"
+      - "scripts/*"
+      - "tools/**/*.py"
+      - "tools/**/*.F90"
+    exclude:
+      - "CIME/tests/**"
+      - "**/test*/**"
+      - "**/*.pyc"
+      - "**/Makefile"
     max_file_kb: 400
 
   # Publications catalog built by `kb papers fetch` (OpenAlex search) and
