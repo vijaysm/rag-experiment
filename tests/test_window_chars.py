@@ -60,3 +60,10 @@ def test_prompt_shows_every_character_of_a_capped_chunk():
     text = "z" * (chunking.MAX_CHARS - 3) + "END"   # exactly the cap
     hit = SimpleNamespace(chunk=SimpleNamespace(title="T", cite="c", text=text))
     assert "END" in format_context([hit])
+
+
+def test_no_window_lies_inside_the_previous_one():
+    lines = ["a" * 98 for _ in range(40)] + ["b" * 2000] + ["c" * 98 for _ in range(5)]
+    spans = _window(1, len(lines), "T", lines=lines)
+    assert _covered(spans, 1, len(lines))
+    assert all(b.end > a.end for a, b in zip(spans, spans[1:]))     # every window adds new lines

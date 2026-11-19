@@ -18,8 +18,13 @@ def _pdf_pages(path) -> list[str]:
         from pypdf import PdfReader
     except ImportError as e:  # pragma: no cover
         raise RuntimeError("PDF ingestion needs pypdf; reinstall with `pip install -e .`") from e
+    try:
+        pages = list(PdfReader(str(path)).pages)
+    except Exception as e:  # truncated or corrupt file: skip it, keep indexing the rest
+        log.warning("%s: unreadable PDF, skipped: %s", path, e)
+        return []
     texts = []
-    for i, page in enumerate(PdfReader(str(path)).pages, 1):
+    for i, page in enumerate(pages, 1):
         try:
             texts.append(page.extract_text() or "")
         except Exception as e:  # one bad page (e.g. pypdf's stream limits) must not stop indexing

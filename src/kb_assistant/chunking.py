@@ -75,7 +75,10 @@ def _window(start: int, end: int, title: str, lines: list[str] | None = None) ->
         if e == end:
             break
         overlap = min(OVERLAP, (e - s + 1) // 4)
-        s, part = max(e - overlap + 1, s + 1), part + 1
+        nxt = max(e - overlap + 1, s + 1)
+        if lines is not None and size(nxt, e + 1) > MAX_CHARS:
+            nxt = e + 1  # the next line does not fit after the overlap: start fresh
+        s, part = nxt, part + 1
     return spans
 
 
