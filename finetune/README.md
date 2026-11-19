@@ -23,6 +23,19 @@ Fine-tuning and retrieval do different jobs, so use both:
    * Add human-curated Q&A: resolved Slack help threads, GitHub issues with
      accepted fixes, tutorial walkthroughs, and questions written from your
      manuscripts. Keep the retrieved context in the prompt the same way.
+   * `build_paper_corpus.py` uses the publication corpus. Only papers whose
+     license tier is allowed (default `train`: CC BY / CC BY-SA / CC0 / public
+     domain) are used; every record carries its citation, DOI and license.
+     It writes `papers_cpt.jsonl` (citation-headed full text for continued
+     pre-training) and `papers_manifest.csv`; with `--qa N` and `KB_LLM_URL` set
+     it asks a model for N questions per page, builds RAFT examples
+     (`papers_qa.jsonl`) and holds out whole papers as `papers_eval.yaml`
+     (split by paper, so eval questions come from papers never trained on).
+     ```bash
+     python finetune/build_paper_corpus.py --db data/kb.sqlite --out data/sft
+     KB_LLM_URL=... KB_LLM_MODEL=... python finetune/build_paper_corpus.py --qa 3 --max-pages 400
+     ```
+     Review generated questions before treating them as gold.
    * Hold out the eval questions. Never train on them.
 3. **Smoke-test, then train.** `python finetune/train_lora.py --smoke` runs the
    whole training path on CPU in about a minute (see `docs/TESTING.md`). Then
@@ -38,3 +51,5 @@ Fine-tuning and retrieval do different jobs, so use both:
 
 Continued pre-training on raw manuscripts is possible but rarely worth it at
 this scale; putting the manuscripts in the index usually gives more for less.
+`papers_cpt.jsonl` is there if you want to try it (about 1,000 pages from ~40
+CC BY papers in the first build).

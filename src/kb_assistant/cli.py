@@ -61,11 +61,18 @@ def main(argv=None) -> int:
     rp.add_argument("--dry-run", action="store_true")
 
     pp = sub.add_parser("papers", help="build the publication catalog for a domain")
-    pp.add_argument("action", choices=["fetch", "import-bib", "pdfs", "list"])
+    pp.add_argument("action", choices=["fetch", "import-bib", "seed", "enrich", "pdfs", "list",
+                                       "texts", "export-bib", "report"])
     pp.add_argument("--source", help="publications source name (default: the domain's first)")
     pp.add_argument("--bib", help="BibTeX file for import-bib (e.g. a Google Scholar export)")
     pp.add_argument("--max", type=int, help="max papers per query (fetch) or PDFs (pdfs)")
-    pp.add_argument("--mailto", help="contact email for the OpenAlex polite pool")
+    pp.add_argument("--mailto", help="contact email for OpenAlex/Crossref polite pools and Unpaywall")
+    pp.add_argument("--refs", action="append",
+                    help="curated reference list (YAML/JSONL) for seed; default: the source's `references`")
+    pp.add_argument("--tiers", default="train,index",
+                    help="license tiers to download PDFs for (pdfs): train,index,metadata")
+    pp.add_argument("--out", help="output file for export-bib (default: stdout)")
+    pp.add_argument("--dir", help="folder of extracted full texts named <doi>.txt (texts)")
 
     cf = sub.add_parser("confluence", help="snapshot Confluence pages to Markdown for indexing")
     cf.add_argument("action", choices=["fetch", "list"])
@@ -134,9 +141,6 @@ def main(argv=None) -> int:
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
-
 
 def papers_cmd(args, domains) -> int:
     from .ingest import publications as pub
@@ -170,13 +174,85 @@ def papers_cmd(args, domains) -> int:
                 enriched.append({**found, **{k: v for k, v in e.items() if v}} if found else e)
             added, updated = pub.merge_into_catalog(cat, enriched)
             print(f"{src.name}: {len(entries)} BibTeX entries, {added} new, {updated} updated")
+        elif args.action == "seed":
+            refs = args.refs or src.options.get("references", [])
+            if isinstance(refs, str):
+                refs = [refs]
+            for r in refs:
+                entries = pub.load_references(Path(r))
+                if src.options.get("reference_topics"):  # e.g. MOAB domain takes only its topics
+                    want = set(src.options["reference_topics"])
+                    entries = [e for e in entries if want & set(e.get("topics", []))]
+                added, updated = pub.merge_into_catalog(cat, entries, prefer_new=True)
+                print(f"{src.name}: {r}: {len(entries)} references, {added} new, {updated} updated")
+        elif args.action == "enrich":
+            from .ingest import oa
+
+            papers = pub.load_catalog(cat)
+            n = 0
+            for p in papers:
+                if not p.get("doi"):
+                    continue
+                found = {}
+                cr = oa.lookup_crossref(p["doi"], mailto=args.mailto)
+                if cr:
+                    found.update({k: v for k, v in cr.items() if v})
+                if args.mailto:
+                    up = oa.lookup_unpaywall(p["doi"], args.mailto)
+                    if up:
+                        found.update({k: v for k, v in up.items() if v})
+                if not found:
+                    continue
+                # Publisher/Unpaywall license is authoritative; keep curated text fields.
+                for k, v in found.items():
+                    if k in ("license", "license_url", "oa_status", "pdf_url"):
+                        if v and v != "unknown":
+                            if k == "license" and p.get("license") not in (None, "", "unknown", v):
+                                p["license_prev"] = p["license"]
+                            p[k] = v
+                    elif k == "alt_pdf_urls":
+                        p[k] = list(dict.fromkeys((p.get(k) or []) + v))
+                    elif not p.get(k):
+                        p[k] = v
+                p["license_checked"] = "crossref+unpaywall" if args.mailto else "crossref"
+                n += 1
+            cat.write_text("".join(json.dumps(p) + "\n" for p in papers))
+            print(f"{src.name}: enriched {n}/{len(papers)} papers from Crossref"
+                  + (" and Unpaywall" if args.mailto else " (pass --mailto to add Unpaywall)"))
         elif args.action == "pdfs":
-            n = pub.download_pdfs(cat, cat.parent / "pdfs" / src.name, limit=args.max)
-            print(f"{src.name}: downloaded {n} open-access PDFs")
+            tiers = tuple(t.strip() for t in args.tiers.split(",") if t.strip())
+            n = pub.download_pdfs(cat, cat.parent / "pdfs" / src.name, limit=args.max, tiers=tiers)
+            print(f"{src.name}: downloaded {n} open-access PDFs (license tiers: {', '.join(tiers)})")
+        elif args.action == "texts":
+            if not args.dir:
+                print("--dir is required", file=sys.stderr)
+                return 1
+            n = pub.attach_texts(cat, Path(args.dir))
+            print(f"{src.name}: linked {n} full-text files from {args.dir}")
         elif args.action == "list":
             for p in pub.load_catalog(cat):
                 print(pub.format_citation(p))
-        if args.action != "list":
+        elif args.action == "export-bib":
+            bib = pub.to_bibtex(pub.load_catalog(cat))
+            if args.out:
+                Path(args.out).write_text(bib)
+            else:
+                print(bib)
+        elif args.action == "report":
+            from collections import Counter
+
+            from .ingest.oa import license_tier
+
+            papers = pub.load_catalog(cat)
+            tiers = Counter(license_tier(p.get("license")) for p in papers)
+            lic = Counter(p.get("license") or "unknown" for p in papers)
+            print(json.dumps({"source": src.name, "papers": len(papers),
+                              "with_pdf": sum(1 for p in papers if p.get("pdf_path")),
+                              "with_text": sum(1 for p in papers if p.get("text_path")),
+                              "pdf_failed": sum(1 for p in papers if p.get("pdf_error")),
+                              "license_checked": sum(1 for p in papers if p.get("license_checked")),
+                              "tiers": dict(tiers), "licenses": dict(lic)}, indent=2))
+        if args.action not in ("list", "export-bib", "report"):
             print(f"  catalog: {cat}  (run `kb ingest --only {src.name}` to index it)")
     return 0
 
@@ -226,3 +302,7 @@ def repos_cmd(args, domains) -> int:
     if args.action == "sync" and not args.dry_run:
         print("next: kb -v ingest   (re-indexes every source at the synced commits)")
     return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

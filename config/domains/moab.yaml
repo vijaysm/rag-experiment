@@ -56,6 +56,9 @@ sources:
     type: publications
     local_path: data/publications/moab.jsonl
     acl_group: public
+    references: [config/references/e3sm_open_access.yaml]
+    reference_topics: [MOAB, remapping, coupling, parallel I/O]
+    fulltext_tiers: [train, index]
     queries:
       - "\"Mesh-Oriented datABase\""
       - "MOAB TempestRemap remapping"
