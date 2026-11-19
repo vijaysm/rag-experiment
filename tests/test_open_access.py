@@ -231,3 +231,47 @@ class Corpus(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_pypdf_is_a_required_dependency():
+    import re
+
+    text = (Path(__file__).parents[1] / "pyproject.toml").read_text()
+    deps = re.search(r"(?ms)^dependencies = \[(.*?)^\]", text).group(1)  # tomllib needs 3.11
+    assert re.search(r'"pypdf>=', deps)
+
+
+def test_title_check_fails_loudly_without_pypdf(monkeypatch, tmp_path):
+    """Without pypdf the title check must not be skipped silently: a wrong PDF would be kept."""
+    import sys
+
+    import pytest
+
+    monkeypatch.setitem(sys.modules, "pypdf", None)  # makes `import pypdf` raise ImportError
+    with pytest.raises(ImportError):
+        pub._first_pages_text(tiny_pdf("Some unrelated report " * 10))
+
+
+def test_unreadable_pdf_still_returns_none():
+    assert pub._first_pages_text(b"%PDF-1.4 not really a pdf") is None
+
+
+def test_curated_null_removes_a_stale_field(tmp_path):
+    """Correcting a reference must reach the catalog: `field: null` removes it, a missing
+    field leaves it alone (it may have come from another lookup such as Unpaywall)."""
+    cat = tmp_path / "cat.jsonl"
+    pub.merge_into_catalog(cat, [{"doi": "10.1/x", "title": "T", "license": "cc-by",
+                                  "osti_id": "111", "pdf_url": "https://osti/111", "alt_pdf_urls": ["u"]}])
+    refs = tmp_path / "refs.yaml"
+    refs.write_text("- doi: 10.1/x\n  title: T\n  license: cc-by\n  osti_id: null\n  pdf_url: null\n")
+    pub.merge_into_catalog(cat, pub.load_references(refs), prefer_new=True)
+    p = pub.load_catalog(cat)[0]
+    assert "osti_id" not in p and "pdf_url" not in p
+    assert p["alt_pdf_urls"] == ["u"]                     # not mentioned: kept
+
+
+def test_null_from_a_non_curated_source_removes_nothing(tmp_path):
+    cat = tmp_path / "cat.jsonl"
+    pub.merge_into_catalog(cat, [{"doi": "10.1/x", "title": "T", "osti_id": "111"}])
+    pub.merge_into_catalog(cat, [{"doi": "10.1/x", "osti_id": None}], prefer_new=True)
+    assert pub.load_catalog(cat)[0]["osti_id"] == "111"
