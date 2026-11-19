@@ -44,3 +44,16 @@ def test_holdout_plain_doi_list(tmp_path):
     bpc.main(["--db", str(_db(tmp_path)), "--out", str(out), "--holdout", str(hold)])
     dois = {json.loads(x)["meta"]["doi"] for x in (out / "papers_cpt.jsonl").read_text().splitlines()}
     assert dois == {"10.1/keep"}
+
+
+def test_generated_qa_never_uses_held_out_text_as_distractors(tmp_path, monkeypatch):
+    import kb_assistant.llm as llm
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: '[{"question": "What is remapped?", "answer": "Fields."}]')
+    hold = tmp_path / "dois.txt"
+    hold.write_text("10.1/held\n")
+    out = tmp_path / "sft"
+    bpc.main(["--db", str(_db(tmp_path)), "--out", str(out), "--holdout", str(hold),
+              "--qa", "1", "--eval-frac", "0"])
+    qa = (out / "papers_qa.jsonl").read_text()
+    assert qa and "Body text of 10.1/keep" in qa
+    assert "10.1/held" not in qa

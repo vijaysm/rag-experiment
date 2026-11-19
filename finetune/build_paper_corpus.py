@@ -170,7 +170,9 @@ def main(argv=None) -> int:
     body = [p for p in pages if p["page"] is not None and not is_backmatter(p["text"])]
     if args.max_pages:
         body = rng.sample(body, k=min(args.max_pages, len(body)))
-    pool = [f"{p['title']} | {p['citation']}\n{p['text'][:2000]}" for p in pages]
+    # Distractors come from training papers only: held-out text must not reach training.
+    pool = [f"{p['title']} | {p['citation']}\n{p['text'][:2000]}" for p in pages
+            if p["doi"] not in held_out]
     n_train = 0
     evals = []
     with (out / "papers_qa.jsonl").open("w") as f:
@@ -188,7 +190,8 @@ def main(argv=None) -> int:
                                   "category": "papers", "expect_paths": [p["doi"]],
                                   "reference_answer": qa["answer"], "source": f"{p['citation']} {p['loc']}"})
                     continue
-                passages = rng.sample([x for x in pool if x != gold], k=min(args.distractors, len(pool) - 1))
+                others = [x for x in pool if x != gold]
+                passages = rng.sample(others, k=min(args.distractors, len(others)))
                 pos = rng.randrange(len(passages) + 1)
                 passages.insert(pos, gold)
                 ctx = "\n\n".join(f"[{i}] {x}" for i, x in enumerate(passages, 1))
