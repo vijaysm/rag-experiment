@@ -137,7 +137,10 @@ def main(argv=None) -> int:
         w = csv.DictWriter(f, fieldnames=["doi", "license", "pages", "split", "citation"])
         w.writeheader()
         w.writerows(per_paper.values())
-    print(f"wrote {n_cpt} pretraining pages from {len(per_paper)} papers to {out / 'papers_cpt.jsonl'}")
+    with_pages = sum(1 for e in per_paper.values() if e["pages"])
+    print(f"wrote {n_cpt} pretraining pages from {with_pages} papers to {out / 'papers_cpt.jsonl'}"
+          + (f" ({len(per_paper) - with_pages} with a citation record only, skipped)"
+             if len(per_paper) > with_pages else ""))
 
     if not args.qa:
         return 0
