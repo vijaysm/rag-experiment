@@ -195,7 +195,8 @@ def merge_into_catalog(path: Path, new: list[dict], prefer_new: bool = False) ->
 
     By default existing values win and blanks are filled from the new record;
     prefer_new=True lets the new record's non-empty values win (curated seeds,
-    license lookups)."""
+    license lookups). In a curated record, `field: null` removes the field, so a
+    corrected reference (e.g. a wrong osti_id) does not linger in the catalog."""
     cat = {paper_key(p): p for p in load_catalog(path)}
     added = updated = 0
     for p in new:
@@ -203,6 +204,9 @@ def merge_into_catalog(path: Path, new: list[dict], prefer_new: bool = False) ->
         if k in cat:
             if prefer_new:
                 cat[k].update({f: v for f, v in p.items() if v not in (None, "", [], "unknown")})
+                if p.get("curated"):
+                    for f in [f for f, v in p.items() if v is None]:
+                        cat[k].pop(f, None)
             else:  # keep existing values, fill blanks (an "unknown" license counts as blank)
                 cat[k].update({f: v for f, v in p.items()
                                if v and (not cat[k].get(f) or cat[k].get(f) == "unknown")})
@@ -220,12 +224,15 @@ def pdf_filename(p: dict) -> str:
 
 
 def _first_pages_text(body: bytes) -> str | None:
-    """Text of the first two pages, or None when pypdf is unavailable or the PDF is unreadable."""
+    """Text of the first two pages, or None when the PDF is unreadable.
+
+    pypdf is imported outside the try: if it is missing, the title check must fail
+    loudly rather than be skipped, or a wrong PDF would be kept."""
+    import io
+
+    from pypdf import PdfReader
+
     try:
-        import io
-
-        from pypdf import PdfReader
-
         return " ".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(body)).pages[:2])
     except Exception:
         return None
