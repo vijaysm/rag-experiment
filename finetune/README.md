@@ -1,38 +1,10 @@
-# Fine-tuning an open-weight model for E3SM
+# Fine-tuning
 
-Fine-tuning and retrieval do different jobs, so use both:
+No training code is here yet. The training data exists: `kb sft-data` writes
+chat-format examples with tool calls (see "Fine-tuning data" in the top-level
+`README.md`), from the indexed facts and from agent traces. The eval questions
+in `eval/` are held out.
 
-* **Fine-tuning** teaches vocabulary (compset and grid naming, CIME commands,
-  machine names), answer style, and the habit of grounding answers in supplied
-  context and citing it.
-* **Retrieval (this repo's MCP server)** supplies the current facts at question
-  time, so answers track new E3SM releases without retraining and can cite their
-  sources.
-
-## Recommended recipe
-
-1. **Start without fine-tuning.** Serve the base instruction-tuned model with
-   vLLM, connect it to the MCP tools, and measure on the eval set. This is the
-   baseline every fine-tune must beat.
-2. **Build the training set** in the chat-JSONL format used by
-   `build_sft_dataset.py` (`{"messages": [...]}`):
-   * `build_sft_dataset.py` gives a few thousand RAFT-style examples from CIME
-     XML facts. They are correct by construction, include distractor passages,
-     and about 10% have no gold passage, which teaches the model to say "not in
-     context".
-   * Add human-curated Q&A: resolved Slack help threads, GitHub issues with
-     accepted fixes, tutorial walkthroughs, and questions written from your
-     manuscripts. Keep the retrieved context in the prompt the same way.
-   * Hold out the eval questions. Never train on them.
-3. **LoRA / QLoRA** on a single GPU node (e.g. an A100/H100 node at ALCF or
-   NERSC) with Hugging Face TRL `SFTTrainer`, Unsloth, or torchtune. Typical
-   starting point: rank 16, alpha 32, lr 1e-4 to 2e-4, 2 to 3 epochs, max
-   sequence length large enough for 4 to 8 passages.
-4. **Evaluate** with `kb eval` for retrieval and an answer-level eval
-   (correctness and citation accuracy against reference answers) for the model.
-   Compare base and fine-tuned on the same retrieved contexts.
-5. **Serve** the merged model or the LoRA adapter with vLLM
-   (`--enable-lora`), and point `KB_LLM_URL` at it.
-
-Continued pre-training on raw manuscripts is possible but rarely worth it at
-this scale; putting the manuscripts in the index usually gives more for less.
+Raw material for trace examples: `kb ask QUESTION --trace FILE` writes one JSON
+line per prompt, model turn (text and tool calls) and tool result, and
+`kb eval-answers QUESTIONS --trace-dir DIR` writes one such file per question.
