@@ -27,7 +27,7 @@ class SourceConfig:
     exclude: list[str] = field(default_factory=list)
     max_file_kb: int = 400
     options: dict = field(default_factory=dict)  # connector-specific, e.g. publication queries
-    rev: str = ""  # pinned commit; `kb fetch` checks it out
+    rev: str = ""  # pinned commit; `kb repos sync` / `kb fetch` checks it out
     sparse: list[str] = field(default_factory=list)  # sparse-checkout paths
     contains: list[ContainsRule] = field(default_factory=list)
     web_url: str = ""  # blob URL template when the host is not GitHub

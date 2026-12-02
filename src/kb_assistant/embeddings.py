@@ -4,6 +4,8 @@ Backends, chosen by environment variables:
   KB_EMBED_MODEL=BAAI/bge-m3            local sentence-transformers model
   KB_EMBED_URL=http://gpu-node:8001/v1  OpenAI-compatible /embeddings endpoint
                                         (e.g. `vllm serve BAAI/bge-m3 --task embed`)
+  KB_EMBED_URL=alcf                     the ALCF inference service (token from ALCF_AI_TOKEN),
+                                        e.g. KB_EMBED_MODEL=google/embeddinggemma-300m
   KB_EMBED_INSTRUCTION=1                prepend BGE instruction prefixes (default on for bge)
   KB_EMBED_BATCH=32                     batch size
 """
@@ -98,7 +100,13 @@ class Embedder:
 
     def _remote(self, batch: list[str]) -> list[list[float]]:
         headers = {"Content-Type": "application/json"}
-        if key := os.environ.get("KB_EMBED_API_KEY") or os.environ.get("KB_LLM_API_KEY"):
+        alcf = "alcf.anl.gov" in self.url
+        key = os.environ.get("KB_EMBED_API_KEY") or (os.environ.get("ALCF_AI_TOKEN") if alcf
+                                                     else os.environ.get("KB_LLM_API_KEY"))
+        if alcf and not key:
+            raise RuntimeError("the ALCF inference service needs a token: export ALCF_AI_TOKEN=<token> "
+                               "(see docs/ALCF_INFERENCE.md)")
+        if key:
             headers["Authorization"] = f"Bearer {key}"
         req = urllib.request.Request(
             self.url.rstrip("/") + "/embeddings",
@@ -115,4 +123,8 @@ def embedder_from_env() -> Embedder | None:
     if not model:
         return None
     batch = int(os.environ.get("KB_EMBED_BATCH", "32"))
-    return Embedder(model, url=os.environ.get("KB_EMBED_URL"), batch_size=batch)
+    url = os.environ.get("KB_EMBED_URL")
+    if url == "alcf":
+        from .agent.chat_backend import ALCF_URL
+        url = ALCF_URL
+    return Embedder(model, url=url, batch_size=batch)

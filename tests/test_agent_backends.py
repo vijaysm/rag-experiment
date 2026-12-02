@@ -4,9 +4,10 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest import mock
 
-from kb_assistant.agent import anthropic_backend, openai_backend
+from kb_assistant.agent import anthropic_backend, chat_backend, openai_backend
 from kb_assistant.agent.anthropic_backend import AnthropicBackend
 from kb_assistant.agent.backend import BackendError, ToolCall, ToolResult, ToolSpec, Turn, backend_from_env
+from kb_assistant.agent.chat_backend import ALCF_MODEL, ALCF_URL, ChatBackend
 from kb_assistant.agent.openai_backend import OpenAIBackend
 
 SPEC = ToolSpec("search", "Search the index.", {"type": "object", "properties": {"query": {"type": "string"}},
@@ -217,7 +218,9 @@ class BackendFromEnvTest(unittest.TestCase):
 
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(anthropic_backend, "AnthropicBackend", fake("anthropic")), \
-                mock.patch.object(openai_backend, "OpenAIBackend", fake("openai")):
+                mock.patch.object(openai_backend, "OpenAIBackend", fake("openai")), \
+                mock.patch.object(chat_backend, "ChatBackend", fake("chat")), \
+                mock.patch.object(chat_backend, "alcf_backend", fake("alcf")):
             return backend_from_env(**kw)
 
     def test_defaults_to_anthropic_with_sdk_defaults(self):
@@ -238,6 +241,16 @@ class BackendFromEnvTest(unittest.TestCase):
                          prefix="KB_JUDGE")
         self.assertEqual(made, {"cls": "openai", "model": "j"})
 
+    def test_endpoint_url_selects_chat(self):
+        self.assertEqual(self.make({"KB_LLM_URL": "http://h:8000/v1", "KB_LLM_MODEL": "g"}),
+                         {"cls": "chat", "model": "g", "base_url": "http://h:8000/v1"})
+        self.assertEqual(self.make({"KB_LLM_BASE_URL": "http://h/v1", "KB_LLM_API_KEY": "k"}),
+                         {"cls": "chat", "base_url": "http://h/v1", "api_key": "k"})
+        self.assertEqual(self.make({"KB_LLM_PROVIDER": "alcf", "KB_LLM_MODEL": "openai/gpt-oss-120b"}),
+                         {"cls": "alcf", "model": "openai/gpt-oss-120b"})
+        # KB_LLM_URL belongs to the answering model only, not to the judge.
+        self.assertEqual(self.make({"KB_LLM_URL": "http://h/v1"}, prefix="KB_JUDGE"), {"cls": "anthropic"})
+
     def test_unknown_provider(self):
         with self.assertRaisesRegex(BackendError, "unknown provider 'llama'.*anthropic.*openai"):
             self.make({"KB_LLM_PROVIDER": "llama"})
@@ -253,6 +266,61 @@ class BackendFromEnvTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(BackendError, "OPENAI_API_KEY"):
                 backend_from_env(provider="openai")
+
+
+def c_reply(message, finish="stop", model="google/gemma-4-31B-it"):
+    return {"model": model, "choices": [{"message": message, "finish_reason": finish}],
+            "usage": {"prompt_tokens": 7, "completion_tokens": 3}}
+
+
+class ChatBackendTest(unittest.TestCase):
+    def backend(self, *replies, **kw):
+        sent = []
+
+        def post(payload):
+            sent.append(payload)
+            return replies[len(sent) - 1]
+        return ChatBackend(model="m", post=post, **kw), sent
+
+    def test_tool_round_trip(self):
+        call = {"id": "c1", "type": "function", "function": {"name": "search", "arguments": '{"query": "x"}'}}
+        b, sent = self.backend(c_reply({"content": None, "tool_calls": [call]}, "tool_calls"),
+                               c_reply({"content": "done [1]"}))
+        turn = b.complete("SYS", [{"role": "user", "text": "q"}], [SPEC])
+        self.assertEqual(sent[0]["messages"], [{"role": "system", "content": "SYS"}, {"role": "user", "content": "q"}])
+        self.assertEqual(sent[0]["tools"], [{"type": "function", "function": {
+            "name": "search", "description": "Search the index.", "parameters": SPEC.parameters}}])
+        self.assertNotIn("reasoning_effort", sent[0])
+        self.assertEqual(turn.tool_calls, [ToolCall("c1", "search", {"query": "x"})])
+        self.assertEqual((turn.usage, turn.model), ({"input_tokens": 7, "output_tokens": 3}, "google/gemma-4-31B-it"))
+        final = b.complete("SYS", [{"role": "user", "text": "q"}, {"role": "assistant", "turn": turn},
+                                   {"role": "tool", "results": [ToolResult("c1", "R")]}], [SPEC])
+        self.assertEqual(sent[1]["messages"][2:], [
+            {"role": "assistant", "content": None, "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "c1", "content": "R"}])
+        self.assertEqual((final.text, final.tool_calls), ("done [1]", []))
+
+    def test_malformed_arguments_passed_through_and_effort_sent(self):
+        call = {"id": "c1", "type": "function", "function": {"name": "search", "arguments": "{bad"}}
+        b, sent = self.backend(c_reply({"content": "", "tool_calls": [call]}), effort="low")
+        self.assertEqual(b.complete("", [{"role": "user", "text": "q"}]).tool_calls[0].arguments, "{bad")
+        self.assertEqual(sent[0]["reasoning_effort"], "low")
+        self.assertEqual(sent[0]["messages"], [{"role": "user", "content": "q"}])
+
+    def test_truncation_and_bad_response_are_backend_errors(self):
+        b, _ = self.backend(c_reply({"content": "partial"}, "length"), {"error": "nope"})
+        with self.assertRaisesRegex(BackendError, "ran out of output tokens"):
+            b.complete("", [{"role": "user", "text": "q"}])
+        with self.assertRaisesRegex(BackendError, "unexpected response"):
+            b.complete("", [{"role": "user", "text": "q"}])
+
+    def test_alcf_needs_token(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(BackendError, "export ALCF_AI_TOKEN="):
+                backend_from_env("alcf")
+        with mock.patch.dict(os.environ, {"ALCF_AI_TOKEN": "t"}, clear=True):
+            b = backend_from_env("alcf")
+        self.assertEqual((b.provider, b.model, b.base_url, b.api_key), ("alcf", ALCF_MODEL, ALCF_URL, "t"))
 
 
 if __name__ == "__main__":

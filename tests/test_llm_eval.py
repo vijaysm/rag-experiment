@@ -31,6 +31,31 @@ class Citations(unittest.TestCase):
         self.assertIn("[1] E3SM: docs/a.md L1 @ master@abc https://example.org/a", out)
         self.assertNotIn("[2]", out.split("Sources:")[1])
 
+    def test_rag_uses_the_agent_backend_settings(self):
+        seen = {}
+
+        class Fake:
+            max_tokens = 0
+
+            def complete(self, system, messages, tools=()):
+                seen.update(system=system, messages=messages)
+                return mock.Mock(text="ok")
+
+        with mock.patch.dict(os.environ, {"KB_LLM_PROVIDER": "alcf", "KB_LLM_MODEL": "g"}, clear=True), \
+                mock.patch("kb_assistant.agent.backend.backend_from_env", return_value=Fake()) as made:
+            self.assertEqual(llm.chat([{"role": "system", "content": "S"}, {"role": "user", "content": "U"}]), "ok")
+        made.assert_called_once_with("alcf", None)
+        self.assertEqual(seen, {"system": "S", "messages": [{"role": "user", "text": "U"}]})
+        with mock.patch.dict(os.environ, {"KB_LLM_URL": "http://h/v1"}, clear=True), \
+                mock.patch("kb_assistant.agent.backend.backend_from_env", return_value=Fake()) as made:
+            llm.chat([{"role": "user", "content": "U"}], model="m")
+        made.assert_called_once_with("chat", "m")
+
+    def test_alcf_without_token_is_a_clear_error(self):
+        with mock.patch.dict(os.environ, {"KB_LLM_PROVIDER": "alcf"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "ALCF_AI_TOKEN"):
+                llm.chat([{"role": "user", "content": "U"}])
+
     def test_uncited_answer_is_flagged(self):
         with mock.patch.object(llm, "chat", return_value="It is 128."):
             self.assertIn("(No sources cited.)", llm.answer("q?", [hit("x")], "E3SM"))
@@ -51,6 +76,11 @@ class Citations(unittest.TestCase):
                 run_answer_eval(store, str(qs), "E3SM", out=str(out))
                 rec = json.loads(out.read_text())
                 self.assertEqual((rec["valid"], rec["gold"]), (False, False))
+            # Passages outside the allowed ACL groups are never sent to the model.
+            sent = []
+            with mock.patch.object(llm, "chat", side_effect=lambda m, **kw: sent.append(m) or "no [1]"):
+                run_answer_eval(store, str(qs), "E3SM", out=str(out), acl_groups=["e3sm-internal"])
+            self.assertNotIn("MAX_MPITASKS_PER_NODE", json.dumps(sent))
             store.db.close()
 
 

@@ -9,6 +9,7 @@ found low on the ladder is fixed once. Only move up when the rung below passes.
 | 1 | Laptop, mock model | nothing | Prompt → answer → citation scoring plumbing |
 | 2 | Laptop, small Gemma via Ollama | Ollama, ~3 GB disk | Real answers, citation behaviour, prompt tuning |
 | 2b | Hosted Gemma (Google AI Studio) | free API key | Same, with a larger Gemma, no local install |
+| 2c | ALCF inference service (on ALCF machines) | `ALCF_AI_TOKEN` | Gemma 4 / gpt-oss / Llama with tool calls, judge, embeddings; no GPU job |
 | 3 | Training smoke test on CPU | `pip install -e '.[train]'` | Data, loss masking, LoRA save/reload |
 | 4 | Small LoRA on one GPU | Colab/laptop GPU or one debug-queue node | Real Gemma training, before/after eval |
 | 5 | Cluster | ALCF/NERSC allocation | Full training run and a shared vLLM endpoint |
@@ -63,6 +64,21 @@ kb eval --answers eval/e3sm_seed.yaml --out answers-gemma3-27b.jsonl
 ```
 
 Note the provider's data terms before sending non-public content.
+
+## 2c. ALCF inference service
+
+On Sophia or Polaris, with a token from ALCF (see [ALCF_INFERENCE.md](ALCF_INFERENCE.md)):
+
+```bash
+export ALCF_AI_TOKEN=<token>
+source scripts/alcf_env.sh google/gemma-4-E4B-it     # small Gemma: the fine-tune's baseline
+kb eval --answers eval/e3sm_seed.yaml --out answers-gemma4-e4b.jsonl
+source scripts/alcf_env.sh                           # google/gemma-4-31B-it, judge Llama-3.3-70B
+kb eval-answers eval/moab_seed.yaml --mode single --limit 5
+```
+
+Inside a batch job compute nodes need the ALCF proxy; `alcf_env.sh` sets it, and
+`qsub -v ALCF_AI_TOKEN scripts/eval_alcf.pbs` runs the evals on a compute node.
 
 ## 3. Training smoke test (CPU, no downloads)
 

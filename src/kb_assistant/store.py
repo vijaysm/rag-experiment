@@ -251,6 +251,12 @@ class Store:
     def forget_source(self, domain: str, source: str) -> None:
         self.db.execute("DELETE FROM sources WHERE domain=? AND source=?", (domain, source))
 
+    def indexed_sources(self, domain: str) -> set[str]:
+        """Sources that have chunks or a record in the index for this domain."""
+        return {r[0] for r in self.db.execute(
+            "SELECT DISTINCT source FROM chunks WHERE domain=? UNION SELECT source FROM sources WHERE domain=?",
+            (domain, domain))}
+
     def clear_facts(self, domain: str) -> None:
         self.db.execute("DELETE FROM facts WHERE domain=?", (domain,))
 

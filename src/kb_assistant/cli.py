@@ -7,7 +7,6 @@ import argparse
 import json
 import logging
 import os
-import subprocess
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -31,8 +30,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    f = sub.add_parser("fetch", help="clone or update the git sources to their pinned revisions")
+    f = sub.add_parser("fetch", help="same as `kb repos sync`: clone/update every git source "
+                                     "(pinned revs, refs, submodule pins, sparse checkouts)")
     f.add_argument("--only", nargs="*", help="source names to fetch")
+    f.add_argument("--dry-run", action="store_true")
 
     sub.add_parser("fetch-apidocs", help="download the published API docs search index")
 
@@ -65,15 +66,15 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("questions", help="YAML eval file")
     ev.add_argument("-k", type=int, default=8)
     ev.add_argument("--answers", action="store_true",
-                    help="also generate answers with KB_LLM_URL (retrieve, then answer) and score their citations")
+                    help="also generate answers (retrieve, then answer; model from KB_LLM_*) and score their citations")
     ev.add_argument("--out", help="write answers to this JSONL file (with --answers)")
 
     def agent_options(sp, rag: bool = False):
         modes = ["multi", "single", "rag"] if rag else ["multi", "single"]
         sp.add_argument("--mode", default="multi", choices=modes,
                         help="multi: planner, researchers and writer (default); single: one agent"
-                        + ("; rag: retrieve once, then answer with KB_LLM_URL (no tools)" if rag else ""))
-        sp.add_argument("--provider", help="anthropic or openai (default: KB_LLM_PROVIDER or anthropic)")
+                        + ("; rag: retrieve once, then answer (no tools)" if rag else ""))
+        sp.add_argument("--provider", help="anthropic, openai, chat (OpenAI-compatible server at KB_LLM_BASE_URL) or alcf (ALCF inference service, needs ALCF_AI_TOKEN); default: KB_LLM_PROVIDER, else chat when KB_LLM_BASE_URL/KB_LLM_URL is set, else anthropic")
         sp.add_argument("--model", help="default: KB_LLM_MODEL or the provider's default")
         sp.add_argument("--max-steps", type=int, default=12, help="model turns per agent (default 12)")
 
@@ -157,25 +158,11 @@ def format_report(name: str, report: dict) -> str:
         a = report["apidocs"]
         out.append(f"api docs: {a['version']}" if a["available"]
                    else "api docs cache missing — run kb fetch-apidocs")
+    if report.get("pruned"):
+        out.append(f"removed (no longer configured): {', '.join(report['pruned'])}")
     if "embedded" in report:
         out.append(f"embedded: {report['embedded']} chunks")
     return "\n".join(out)
-
-
-def _fetch(domains, only) -> int:
-    from .fetch import fetch_source
-
-    failed = 0
-    for domain in domains:
-        for src in domain.sources:
-            if only is not None and src.name not in only:
-                continue
-            try:
-                status = fetch_source(src)
-            except (subprocess.CalledProcessError, OSError) as e:
-                status, failed = f"failed: {e}", failed + 1
-            print(f"{src.name}: {status}")
-    return 1 if failed else 0
 
 
 def _fetch_apidocs(domains) -> int:
@@ -347,7 +334,8 @@ def main(argv=None, backend=None) -> int:
     description = " ".join(d.description for d in domains)
 
     if args.cmd == "fetch":
-        return _fetch(domains, args.only)
+        args.action = "sync"
+        return repos_cmd(args, domains)
     if args.cmd == "fetch-apidocs":
         return _fetch_apidocs(domains)
     if args.cmd == "repos":
@@ -404,16 +392,27 @@ def main(argv=None, backend=None) -> int:
     elif args.cmd == "ask":  # --mode rag
         from .llm import answer
 
-        hits = store.search(args.question, k=args.k, embedder=embedder_from_env(), domain=scope)
-        print(answer(args.question, hits, description))
+        from .server import acl_from_env
+
+        # The passages go to the model, so only the groups this process may return (KB_ACL_GROUPS).
+        hits = store.search(args.question, k=args.k, embedder=embedder_from_env(), domain=scope,
+                            acl_groups=acl_from_env())
+        opts = {k: v for k, v in (("provider", args.provider), ("model", args.model)) if v}
+        try:
+            print(answer(args.question, hits, description, **opts))
+        except RuntimeError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
     elif args.cmd == "eval":
         from .evaluate import run_eval
 
         if args.answers:
             from .evaluate import run_answer_eval
 
+            from .server import acl_from_env
+
             return run_answer_eval(store, args.questions, description, k=args.k, embedder=embedder_from_env(),
-                                   out=args.out, domain=scope)
+                                   out=args.out, domain=scope, acl_groups=acl_from_env())
         return run_eval(store, args.questions, k=args.k, embedder=embedder_from_env(), domain=scope)
     elif args.cmd == "stats":
         print(json.dumps(store.stats(), indent=2))
@@ -580,10 +579,10 @@ def repos_cmd(args, domains) -> int:
     from .ingest.git_repo import repo_revision
     from .ingest.repos import pinned_submodule_commit, sync_domain
 
-    rc = 0
+    rc, synced = 0, {}
     for d in domains:
         if args.action == "sync":
-            for r in sync_domain(d, args.only, dry_run=args.dry_run):
+            for r in sync_domain(d, args.only, dry_run=args.dry_run, synced=synced):
                 print(f"{d.name}/{r.source}: {r.action} {r.commit[:12]}  {r.path}  {r.detail}")
                 if r.action == "skipped" and not args.dry_run:
                     rc = 1

@@ -20,14 +20,13 @@ Each knowledge domain is a YAML file in `config/domains/` (`e3sm.yaml`,
 | Domain | Sources |
 | --- | --- |
 | `e3sm` | `E3SM` and `CIME` (at E3SM's pin) with CIME XML facts, E3SM Confluence, `e3sm-papers`, manuscripts |
-| `moab` | `moab`, `tempestremap`, `mct` and a sparse `e3sm` checkout (`driver-moab`, `driver-mct`, component files that mention iMOAB), all pinned by revision, with iMOAB/tool/driver facts; MOAB docs and SIGMA sites, MOAB Confluence pages, `moab-papers` |
+| `moab` | `moab`, `tempestremap`, `mct` (pinned by revision) and `e3sm` (`driver-moab`, `driver-mct`, component files that mention iMOAB, read from the `E3SM` checkout), with iMOAB/tool/driver facts; MOAB docs and SIGMA sites, MOAB Confluence pages, `moab-papers` |
 
 ## Quick start
 
 ```bash
 pip install -e .                      # Python >= 3.10
-kb repos sync                         # E3SM (GitHub) and CIME at E3SM's pin, into data/repos/
-kb fetch                              # MOAB, TempestRemap, MCT, E3SM drivers at their pinned revisions, into data/sources/
+kb repos sync                         # every git source (E3SM, CIME at E3SM's pin, pinned MOAB/TempestRemap/MCT); `kb fetch` is the same
 kb fetch-apidocs                      # cache the published MOAB Doxygen search index into data/apidocs/
 kb papers fetch --mailto you@anl.gov  # build publication catalogs (OpenAlex), see below
 kb -v ingest                          # writes data/kb.sqlite
@@ -51,9 +50,16 @@ python -m pytest tests
 | `E3SM` | github.com/E3SM-Project/E3SM | tip of `ref` (master) |
 | `CIME` | github.com/ESMCI/cime | exactly the commit E3SM pins for its `cime` submodule |
 
-MOAB, TempestRemap, MCT and the E3SM coupler drivers are sources of the `moab`
-domain instead, cloned by `kb fetch` under `data/sources/` at the revisions
-pinned in `config/domains/moab.yaml` (`rev`; the E3SM checkout is sparse).
+| `moab`, `tempestremap`, `mct` | Bitbucket / GitHub, under `data/sources/` | exactly `rev` in `config/domains/moab.yaml` |
+
+The `moab` domain's `e3sm` source (the coupler drivers and the component files
+that call iMOAB) uses the same `data/repos/E3SM` checkout as `E3SM`: sources that
+name the same `local_path` share one checkout, synced once (`shared` in the
+sync output), and a driver file indexed by both domains is one search result
+because both chunks carry the same permalink. A pinned source may also set
+`sparse: [dir, ...]` to check out only those directories. A full ingest removes
+the chunks of sources no longer in a domain's YAML (`removed (no longer
+configured)` in its report).
 
 CIME is its own source (`submodule_of: E3SM`, `submodule_path: cime`), so CIME
 results cite the CIME repository at the pinned commit, e.g.
@@ -176,19 +182,25 @@ kb ask "What does mbsize report?" --mode single --trace run.jsonl
 kb eval-answers eval/moab_seed.yaml --limit 5 --out answers.jsonl
 ```
 
-`kb ask --mode rag` skips the agents: it retrieves passages once and asks an
-OpenAI-compatible server (`KB_LLM_URL`, `KB_LLM_MODEL`, e.g. a vLLM-served
-fine-tuned model) to answer from them; `kb eval --answers FILE` scores such
-answers. Both read `KB_LLM_MODEL`, so unset it or pass `--model` when switching
-between the two.
+`kb ask --mode rag` skips the agents: it retrieves passages once and asks the
+model to answer from them; `kb eval --answers FILE` scores such answers. The
+agents, the RAG path and `build_paper_corpus.py --qa` all use the model the
+settings below select, so one configuration covers every command.
+
+**On ALCF machines** use the ALCF inference service (Gemma 4, gpt-oss, Llama,
+...; no GPU job needed): `export ALCF_AI_TOKEN=<your token>`, then
+`source scripts/alcf_env.sh`. See [docs/ALCF_INFERENCE.md](docs/ALCF_INFERENCE.md)
+for the token, models, the proxy compute nodes need, and batch jobs.
 
 | Setting | Meaning |
 | --- | --- |
-| `KB_LLM_PROVIDER` / `--provider` | `anthropic` (default) or `openai` |
-| `KB_LLM_MODEL` / `--model` | default `claude-opus-5-5` (anthropic), `gpt-5.3-codex` (openai) |
-| `KB_LLM_EFFORT` | reasoning effort; default `high` for anthropic, the provider default for openai |
-| `KB_LLM_BASE_URL` | openai only: another server that implements the Responses API (`OPENAI_API_KEY` must still be set, to any value the server accepts) |
-| `KB_JUDGE_PROVIDER`, `KB_JUDGE_MODEL` | judge model for `eval-answers`; when neither is set the answering model judges. `KB_JUDGE_EFFORT` and `KB_JUDGE_BASE_URL` apply only when one of them is set |
+| `KB_LLM_PROVIDER` / `--provider` | `anthropic`, `openai` (Responses API), `chat` (any OpenAI-compatible Chat Completions server: vLLM, Ollama, ...) or `alcf` (ALCF inference service, token from `ALCF_AI_TOKEN`). Default: `chat` when `KB_LLM_BASE_URL`/`KB_LLM_URL` is set, else `anthropic` |
+| `KB_LLM_MODEL` / `--model` | default `claude-opus-5-5` (anthropic), `gpt-5.3-codex` (openai), `google/gemma-4-31B-it` (alcf) |
+| `KB_LLM_EFFORT` | reasoning effort; default `high` for anthropic, the provider default otherwise |
+| `KB_LLM_BASE_URL` (or `KB_LLM_URL`) | server URL for `chat` (e.g. `http://localhost:8000/v1`), another ALCF cluster for `alcf`, or a Responses API server for `openai`. `KB_LLM_URL=mock` answers RAG questions without a model |
+| `KB_LLM_API_KEY` | bearer token for `chat` servers that need one (`alcf` reads `ALCF_AI_TOKEN`) |
+| `KB_JUDGE_PROVIDER`, `KB_JUDGE_MODEL` | judge model for `eval-answers`; when neither is set the answering model judges. `KB_JUDGE_EFFORT`, `KB_JUDGE_BASE_URL` and `KB_JUDGE_API_KEY` apply only when one of them is set |
+| `KB_ACL_GROUPS` | groups whose passages may be retrieved and sent to the model (default `public`) |
 
 `kb ask` exit codes: 0 when the answer cites at least one link and all cited
 links were retrieved; 2 when a cited link was not returned by any tool or the
@@ -211,10 +223,11 @@ Limits:
 * With the Anthropic backend, server-side refusal fallbacks are on, so a turn
   can be served by a substitute model; the trace records the model of each turn.
 * The agents only read the index. They do not write, build or run code.
-* As of 2026-11-12 neither backend has completed a live run: no Anthropic key
-  was available, and the OpenAI account had no credits (the request reached
-  the API and `kb ask` reported the 429 and exited 1). The request and
-  response handling is tested against fake SDK clients only.
+* Live runs: on 2026-12-02 `kb ask` (single and multi-agent), `kb ask --mode rag`
+  and `kb eval-answers` with a judge completed against the ALCF service
+  (`google/gemma-4-31B-it`, judge `meta-llama/Llama-3.3-70B-Instruct`) on a test
+  index. The Anthropic and OpenAI backends have not had a live run (no key or
+  credits as of 2026-11-12); they are tested against fake SDK clients only.
 
 ## Fine-tuning data
 
@@ -288,7 +301,7 @@ Limits:
 * Traces made from the eval file are dropped by the hold-out. Use a separate
   questions file to produce training traces.
 * The trace path is tested with scripted model replies only; no live trace
-  has been converted yet (see the note on live runs above).
+  has been converted yet.
 
 ## Optional: dense embeddings
 
@@ -370,7 +383,7 @@ continued-pretraining text, generated RAFT Q&A, and held-out paper eval question
 `kb sft-data` (see "Fine-tuning data" above) writes tool-calling examples for the
 MOAB agent.
 
-`KB_ACL_GROUPS` (default `public`) lists the ACL groups the server and `kb ask` may return.
+`KB_ACL_GROUPS` (default `public`) lists the ACL groups the server, `kb ask` (all modes) and `kb eval --answers` may return.
 
 ## Layout
 
@@ -379,11 +392,10 @@ config/domains/e3sm.yaml     E3SM and CIME repos, CIME facts, Confluence, e3sm-p
 config/domains/moab.yaml     pinned MOAB/TempestRemap/MCT/E3SM-driver sources, extractors, published docs, papers, wiki
 config/references/           curated open-access reference lists (DOI, license, PDF links)
 src/kb_assistant/
-  fetch.py                   clone sources at pinned revisions (kb fetch)
   apidocs.py                 published Doxygen search index -> doc_url lookup
   facts.py, extract/         iMOAB API and call sites, tools, driver pairs -> exact facts
   ingest/git_repo.py         docs, configs, code -> chunks with GitHub/Bitbucket permalinks
-  ingest/repos.py            kb repos sync: shallow clones, CIME at E3SM's submodule pin
+  ingest/repos.py            kb repos sync / kb fetch: shallow clones, pinned revs, sparse, submodule pins
   ingest/cime_xml.py         compsets, grids, machines, namelists -> exact facts
   ingest/publications.py     reference lists / OpenAlex / BibTeX -> citable catalog -> chunks
   ingest/oa.py               licenses + tiers, Crossref / Unpaywall lookups, PDF link fallbacks
@@ -395,10 +407,12 @@ src/kb_assistant/
   store.py                   SQLite FTS5 (BM25) + vectors + facts; hybrid search
   server.py                  MCP server
   evaluate.py                retrieval recall@k / MRR
-  agent/                     model backends, tool loop, planner/researcher/writer, answer eval
+  agent/                     model backends (Anthropic, OpenAI, Chat Completions, ALCF), tool loop, planner/researcher/writer, answer eval
   sft.py                     tool-calling fine-tuning examples from the index and agent traces
   llm.py                     retrieve-then-answer prompt (kb ask --mode rag, kb eval --answers)
 eval/*_seed.yaml             seed questions per domain (replace with real Slack/GitHub ones)
 finetune/                    RAFT dataset builders, LoRA training, notes
+scripts/                     Sophia PBS jobs; alcf_env.sh selects the ALCF inference service
+docs/                        TESTING.md (laptop to cluster), ALCF_INFERENCE.md, GPU_ACCESS.md
 tests/                       python -m unittest discover tests
 ```

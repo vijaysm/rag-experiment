@@ -1,22 +1,22 @@
-"""Answer a question with retrieved context, using any OpenAI-compatible endpoint.
+"""Answer a question with retrieved context (`kb ask --mode rag`, `kb eval --answers`).
 
-The same code talks to every stage of testing (see docs/TESTING.md):
+The model is chosen by the same variables as the agents (agent/backend.py), so
+one setting is used everywhere. Every stage of testing (see docs/TESTING.md):
     KB_LLM_URL=mock                                    no model; canned cited answer
     KB_LLM_URL=http://localhost:11434/v1               Ollama on a laptop (gemma3:1b / 4b)
     KB_LLM_URL=https://generativelanguage.googleapis.com/v1beta/openai
                                                        Gemma hosted by Google AI Studio
     KB_LLM_URL=http://gpu-node:8000/v1                 vLLM on a GPU node
-with KB_LLM_MODEL naming the model and KB_LLM_API_KEY when the endpoint needs one.
+    KB_LLM_PROVIDER=alcf (+ ALCF_AI_TOKEN)             ALCF inference service (docs/ALCF_INFERENCE.md)
+    KB_LLM_PROVIDER=anthropic | openai                 hosted APIs
+with KB_LLM_MODEL naming the model and KB_LLM_API_KEY when an endpoint needs one.
+KB_LLM_BASE_URL is the same as KB_LLM_URL.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
-import time
-import urllib.error
-import urllib.request
 
 from .store import Hit
 
@@ -70,39 +70,30 @@ def _mock_reply(messages: list[dict]) -> str:
 
 
 def chat(messages: list[dict], url: str | None = None, model: str | None = None,
-         temperature: float = 0.1, max_tokens: int = 1200, retries: int = 3) -> str:
-    url = url or os.environ.get("KB_LLM_URL", "http://localhost:8000/v1")
+         temperature: float = 0.1, max_tokens: int = 1200, retries: int = 3, provider: str | None = None) -> str:
+    """One reply to OpenAI-style messages from the configured model."""
+    from .agent.backend import BackendError, backend_from_env, provider_from_env
+
+    url = url or os.environ.get("KB_LLM_BASE_URL") or os.environ.get("KB_LLM_URL")
     if url == "mock":
         return _mock_reply(messages)
-    model = model or os.environ.get("KB_LLM_MODEL", "default")
-    headers = {"Content-Type": "application/json"}
-    if key := os.environ.get("KB_LLM_API_KEY"):
-        headers["Authorization"] = f"Bearer {key}"
-    payload = json.dumps({"model": model, "messages": messages, "temperature": temperature,
-                         "max_tokens": max_tokens}).encode()
-    last_err: Exception | None = None
-    for attempt in range(retries):
-        try:
-            req = urllib.request.Request(
-                url.rstrip("/") + "/chat/completions",
-                data=payload,
-                headers=headers,
-            )
-            with urllib.request.urlopen(req, timeout=300) as r:
-                return json.load(r)["choices"][0]["message"]["content"]
-        except urllib.error.HTTPError as e:
-            # Retry on 429/5xx
-            if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
-                time.sleep(2 ** attempt)
-                continue
-            raise
-        except Exception as e:
-            last_err = e
-            if attempt < retries - 1:
-                time.sleep(2 ** attempt)
-                continue
-            raise
-    raise last_err or RuntimeError("chat failed")
+    provider = (provider or provider_from_env()).lower()
+    if url and provider not in ("chat", "alcf", "openai"):
+        provider = "chat"  # an explicit endpoint URL means an OpenAI-compatible server
+    try:
+        backend = backend_from_env(provider, model)
+    except BackendError as e:
+        raise RuntimeError(str(e)) from e
+    if hasattr(backend, "max_tokens"):  # ChatBackend
+        backend.temperature, backend.max_tokens, backend.retries = temperature, max_tokens, retries
+        if url and provider == "chat":
+            backend.base_url = url.rstrip("/")
+    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    user = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
+    try:
+        return backend.complete(system, [{"role": "user", "text": user}]).text
+    except BackendError as e:
+        raise RuntimeError(str(e)) from e
 
 
 def generate(question: str, hits: list[Hit], domain_desc: str, **kw) -> str:

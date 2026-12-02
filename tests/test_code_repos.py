@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 
 from kb_assistant.chunking import split_rst
-from kb_assistant.config import load_domain
-from kb_assistant.ingest.repos import https_url, sync_domain
+from kb_assistant.config import DomainConfig, SourceConfig, load_domain
+from kb_assistant.ingest.repos import head_commit, https_url, sync_domain
 from kb_assistant.pipeline import ingest_domain
 from kb_assistant.store import Store
 
@@ -169,6 +169,50 @@ class SyncAndIngest(unittest.TestCase):
         paths = {r[0] for r in store.db.execute("SELECT path FROM chunks WHERE source='E3SM'")}
         self.assertFalse(any(p.startswith("cime/") for p in paths), paths)
         store.db.close()
+
+
+class PinnedSparseShared(unittest.TestCase):
+    """`rev` and `sparse` (formerly `kb fetch`) and one checkout shared by two domains."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.up = self.base / "up"
+        self.first = make_repo(self.up, {"driver-moab/a.F90": "a\n", "components/c.F90": "c\n", "docs/x.md": "x\n"})
+        (self.up / "driver-moab" / "a.F90").write_text("a2\n")
+        git(self.up, "commit", "-qam", "later")
+        self.later = git(self.up, "rev-parse", "HEAD")
+
+    def src(self, name="e3sm", **kw):
+        return SourceConfig(name, "git_repo", self.base / "co", url=self.up.as_uri(), **kw)
+
+    def test_pinned_sparse_checkout(self):
+        cfg = DomainConfig("moab", "", [self.src(rev=self.first, sparse=["driver-moab"])], [])
+        (r,) = sync_domain(cfg)
+        self.assertEqual((r.action, r.commit), ("cloned", self.first))
+        co = self.base / "co"
+        self.assertEqual((co / "driver-moab" / "a.F90").read_text(), "a\n")
+        self.assertFalse((co / "components").exists())
+        self.assertEqual(sync_domain(cfg)[0].action, "unchanged")
+        cfg.sources[0].rev = self.later
+        self.assertEqual(sync_domain(cfg)[0].action, "updated")
+        self.assertEqual((co / "driver-moab" / "a.F90").read_text(), "a2\n")
+
+    def test_full_clone_from_old_kb_fetch_is_moved_to_the_pin(self):
+        subprocess.run(["git", "clone", "-q", self.up.as_uri(), str(self.base / "co")], check=True)
+        cfg = DomainConfig("moab", "", [self.src(rev=self.first)], [])
+        (r,) = sync_domain(cfg)
+        self.assertEqual((r.action, r.commit), ("updated", self.first))
+
+    def test_two_domains_share_one_checkout(self):
+        e3sm = DomainConfig("e3sm", "", [self.src("E3SM", options={"ref": "master"})], {})
+        moab = DomainConfig("moab", "", [self.src("e3sm", options={"ref": "master"})], [])
+        synced = {}
+        (a,) = sync_domain(e3sm, synced=synced)
+        (b,) = sync_domain(moab, synced=synced)
+        self.assertEqual((a.action, b.action, b.detail), ("cloned", "shared", "checkout of e3sm/E3SM"))
+        self.assertEqual(b.commit, head_commit(self.base / "co"))
 
 
 if __name__ == "__main__":

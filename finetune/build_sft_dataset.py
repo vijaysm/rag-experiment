@@ -49,10 +49,14 @@ def templates(kind: str, key: str, d: dict):
                    f"The compilers configured for {key} are {d['COMPILERS'].replace(',', ', ')}.")
         if d.get("BATCH_SYSTEM"):
             yield (f"What batch system does {key} use?", f"{key} uses {d['BATCH_SYSTEM']} as batch system.")
-    elif kind == "tool_option" and d.get("desc"):
-        yield (f"What does the `--{d['option']}` option of {d['tool']} do?",
-               f"`{d['flags']}` ({d.get('type')}): {d['desc']}")
-    elif kind == "api" and d.get("brief"):
+    elif kind == "tool":
+        documented = [o for o in d.get("options", []) if o.get("help") and o.get("flag", "").startswith("-")]
+        for o in documented[:3]:
+            yield (f"What does the `{o['flag']}` option of {key} do?",
+                   f"`{key} {o['flag']}` ({o.get('type') or 'flag'}): {o['help']}")
+        if d.get("description"):
+            yield f"What is the {key} tool for?", f"`{key}`: {d['description']}"
+    elif kind == "imoab_function" and d.get("brief"):
         ops = f" It is a {d['operations'].lower()} operation." if d.get("operations") else ""
         yield f"What does `{key}` do?", f"`{key}`: {d['brief']}{ops}"
     elif kind == "namelist" and len(d.get("desc", "")) > 30:

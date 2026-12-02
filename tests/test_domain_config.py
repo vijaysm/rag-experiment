@@ -19,14 +19,19 @@ class MoabDomainTest(unittest.TestCase):
                           "moab-papers", "moab-confluence", "sigma-wordpress"])
         for s in self.cfg.sources:
             self.assertTrue(s.local_path.is_relative_to(REPO / "data"), s.name)
-            if s.type == "git_repo":
+            if s.type == "git_repo" and s.name != "e3sm":
                 self.assertEqual(s.local_path.parent, REPO / "data" / "sources")
 
     def test_git_sources_pinned(self):
         for s in self.cfg.sources:
-            if s.type == "git_repo":
+            if s.type == "git_repo" and s.name != "e3sm":
                 self.assertRegex(s.rev, r"^[0-9a-f]{40}$", s.name)
                 self.assertTrue(s.url.startswith("https://"), s.name)
+
+    def test_e3sm_drivers_share_the_e3sm_domain_checkout(self):
+        e3sm = load_domain(REPO / "config" / "domains" / "e3sm.yaml", base_dir=REPO).source("E3SM")
+        mine = self.cfg.source("e3sm")
+        self.assertEqual((mine.local_path, mine.url, mine.rev, mine.sparse), (e3sm.local_path, e3sm.url, "", []))
 
     def test_structured_entries_resolve(self):
         names = {s.name for s in self.cfg.sources}

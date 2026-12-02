@@ -1,0 +1,32 @@
+#!/bin/bash
+# Answer-level evals with a model hosted by the ALCF inference service, run on a compute node.
+#   qsub -v ALCF_AI_TOKEN scripts/eval_alcf.pbs                          # default model
+#   qsub -v ALCF_AI_TOKEN,MODEL=openai/gpt-oss-120b scripts/eval_alcf.pbs
+# The model runs on ALCF's servers; this job only needs a node to drive it.
+#PBS -N e3sm-rag-eval-alcf
+#PBS -q by-gpu
+#PBS -l select=1:system=sophia:ngpus=1
+#PBS -l walltime=02:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -j oe
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/logs/eval_alcf.log
+
+set -euo pipefail
+cd /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
+source scripts/alcf_env.sh "${MODEL:-google/gemma-4-31B-it}"
+export PYTHONUNBUFFERED=1
+
+tag=$(echo "$KB_LLM_MODEL" | tr '/:' '__')
+out=data/eval/$tag-$(date +%Y%m%d-%H%M)
+mkdir -p "$out"
+
+# Retrieve-then-answer (no tools), the path a fine-tuned model is compared on.
+kb eval --answers eval/e3sm_seed.yaml --out "$out/rag-e3sm.jsonl" | tee "$out/rag-e3sm.txt"
+kb eval --answers eval/moab_seed.yaml --out "$out/rag-moab.jsonl" | tee "$out/rag-moab.txt"
+# Tool-calling agents with an LLM judge.
+kb eval-answers eval/moab_seed.yaml --mode single --out "$out/agent-moab.jsonl" \
+    --trace-dir "$out/traces" | tee "$out/agent-moab.txt" || true
+echo "results in $out"

@@ -91,7 +91,10 @@ def run_eval(store: Store, path: str, k: int = 8, embedder=None, domain: str | N
 
 
 def run_answer_eval(store: Store, path: str, domain_desc: str, k: int = 8, embedder=None,
-                    out: str | None = None, domain: str | None = None) -> int:
+                    out: str | None = None, domain: str | None = None,
+                    acl_groups: list[str] | None = None) -> int:
+    """Answer every question from retrieved passages and score the citations.
+    Only passages in acl_groups are retrieved (they are sent to the model)."""
     from .llm import citations, generate
 
     items = load_items(path)
@@ -100,7 +103,7 @@ def run_answer_eval(store: Store, path: str, domain_desc: str, k: int = 8, embed
     records = []
     for item in items:
         hits = store.search(item["question"], k=k, embedder=embedder,
-                            domain=item.get("domain", domain))
+                            domain=item.get("domain", domain), acl_groups=acl_groups)
         try:
             text = generate(item["question"], hits, domain_desc)
         except Exception as e:  # endpoint down, auth error, timeout ...

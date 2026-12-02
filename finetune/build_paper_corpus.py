@@ -15,7 +15,8 @@ Outputs (all JSONL unless noted):
                              expect_paths = the paper's DOI, never used for training
   <out>/papers_manifest.csv  one row per paper used: DOI, license, pages, citation
 
-Question generation (--qa) calls the model at KB_LLM_URL (see docs/TESTING.md);
+Question generation (--qa) calls the model chosen by KB_LLM_* (KB_LLM_URL, or KB_LLM_PROVIDER=alcf,
+see docs/TESTING.md and docs/ALCF_INFERENCE.md);
 KB_LLM_URL=mock exercises the plumbing without a model.
 
     python finetune/build_paper_corpus.py --db data/kb.sqlite --out data/sft

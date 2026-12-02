@@ -138,6 +138,21 @@ class EndToEnd(unittest.TestCase):
         fts = self.store.db.execute("SELECT count(*) FROM chunks_fts").fetchone()[0]
         self.assertEqual(fts, self.store.stats()["chunks"])
 
+    def test_full_ingest_removes_sources_no_longer_configured(self):
+        from kb_assistant.chunking import Chunk
+
+        self.store.add_chunks([Chunk(domain="e3sm", source="MOAB", kind="code", path="src/x.cpp", title="x",
+                                     text="old MOAB chunk", url="https://x")])
+        self.store.record_source("e3sm", "MOAB", "v", 1)
+        self.store.add_chunks([Chunk(domain="moab", source="MOAB", kind="code", path="src/x.cpp", title="x",
+                                     text="other domain", url="https://y")])
+        partial = ingest_domain(self.cfg, self.store, only=["E3SM"])
+        self.assertNotIn("pruned", partial)
+        report = ingest_domain(self.cfg, self.store)
+        self.assertEqual(report["pruned"], ["MOAB"])
+        self.assertEqual(self.store.indexed_sources("e3sm"), {"E3SM", "E3SM:facts"})
+        self.assertIn("MOAB", self.store.indexed_sources("moab"))
+
     def test_cime_facts_carry_their_source(self):
         self.assertEqual(self.store.lookup("machine", "pm-cpu")[0]["source"], "E3SM")
 

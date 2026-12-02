@@ -188,6 +188,16 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
             store.add_chunks(fact_chunks)
             report["facts"] = len(facts)
             log.info("facts: %d", len(facts))
+    if not only:
+        # A source removed from (or renamed in) the domain YAML must not leave stale chunks behind.
+        keep = {n for src in cfg.sources for n in (src.name, f"{src.name}:facts")} | {"apidocs"}
+        pruned = sorted(store.indexed_sources(cfg.name) - keep)
+        for name in pruned:
+            store.clear_source(cfg.name, name)
+            store.forget_source(cfg.name, name)
+            log.info("%s: removed (no longer in %s)", name, cfg.name)
+        if pruned:
+            report["pruned"] = pruned
     if cfg.apidocs:
         report["apidocs"] = {"available": apidocs.available, "version": apidocs.version}
         report["doc_url"] = {"resolved": linker.resolved, "unresolved": linker.unresolved}

@@ -3,8 +3,9 @@
 # SIGMA sites, MOAB publications and MOAB pages of the E3SM Confluence. General E3SM
 # content (CIME, components, machines) lives in e3sm.yaml.
 #
-# Git sources are pinned so every permalink and fact is reproducible:
-#   kb --domain config/domains/moab.yaml fetch && kb fetch-apidocs && kb ingest
+# MOAB, TempestRemap and MCT are pinned so every permalink and fact is reproducible;
+# the E3SM drivers come from the e3sm domain's checkout (see the e3sm source below):
+#   kb repos sync && kb fetch-apidocs && kb ingest
 name: moab
 description: >
   MOAB mesh database, the iMOAB coupling interface, MOAB and TempestRemap command line
@@ -59,12 +60,14 @@ sources:
     include: ["mct/**", "mpeu/**", "doc/**", "README*"]
     exclude: ["*.pdf", "*.ps", "*.eps"]
 
+  # The E3SM checkout of the e3sm domain (data/repos/E3SM, master), shared: `kb repos sync`
+  # syncs it once. Driver chunks indexed by both domains are one search result, because they
+  # have the same permalink.
   - name: e3sm
     type: git_repo
-    local_path: data/sources/e3sm
+    local_path: data/repos/E3SM
     url: https://github.com/E3SM-Project/E3SM
-    rev: 5cfd7f65a562104875184721ebf34f4268c7658b
-    sparse: [driver-moab, driver-mct, components, share]
+    ref: master
     include: ["driver-moab/**", "driver-mct/**"]
     # Component and share code is indexed only where it talks to iMOAB.
     contains:
