@@ -1,20 +1,30 @@
 # Source this to use the ALCF inference service from a Sophia/Polaris login or compute node:
 #     export ALCF_AI_TOKEN=<token>      # never commit it; see docs/ALCF_INFERENCE.md
 #     source scripts/alcf_env.sh [model]
-# In a batch job, pass the token from the submitting shell: qsub -v ALCF_AI_TOKEN job.pbs
-# (with no value, -v copies the variable, so the token never appears on a command line).
-
-if [ -z "${ALCF_AI_TOKEN:-}" ]; then
-    echo "alcf_env.sh: ALCF_AI_TOKEN is not set." >&2
-    echo "  Get a token (docs/ALCF_INFERENCE.md), then: export ALCF_AI_TOKEN=<token>" >&2
-    return 1 2>/dev/null || exit 1
-fi
+# In a batch job, either pass the token from the submitting shell: qsub -v ALCF_AI_TOKEN job.pbs
+# (with no value, -v copies the variable, so the token never appears on a command line), or
+# authenticate once with ALCF's inference_auth_token.py (in $HOME, or set ALCF_AUTH_SCRIPT) and
+# the job fetches a fresh token itself.
 
 # Compute nodes reach the internet only through the ALCF proxy; login nodes connect directly.
 if [ -n "${PBS_JOBID:-}" ]; then
     export https_proxy="${https_proxy:-http://proxy.alcf.anl.gov:3128}"
     export http_proxy="${http_proxy:-http://proxy.alcf.anl.gov:3128}"
     export no_proxy="${no_proxy:-localhost,127.0.0.1}"
+fi
+
+# No token in the environment: ask ALCF's helper for a fresh one. It refreshes from the Globus
+# login saved by `python inference_auth_token.py authenticate` (once, valid ~6 months), so jobs
+# need no token passed in. The token stays in this shell's environment only.
+ALCF_AUTH_SCRIPT="${ALCF_AUTH_SCRIPT:-$HOME/inference_auth_token.py}"
+if [ -z "${ALCF_AI_TOKEN:-}" ] && [ -f "$ALCF_AUTH_SCRIPT" ]; then
+    ALCF_AI_TOKEN=$(python "$ALCF_AUTH_SCRIPT" get_access_token 2>/dev/null | tail -n 1) && export ALCF_AI_TOKEN
+fi
+
+if [ -z "${ALCF_AI_TOKEN:-}" ]; then
+    echo "alcf_env.sh: ALCF_AI_TOKEN is not set, and no token came from $ALCF_AUTH_SCRIPT." >&2
+    echo "  export ALCF_AI_TOKEN=<token>, or authenticate once with ALCF's helper (docs/ALCF_INFERENCE.md)." >&2
+    return 1 2>/dev/null || exit 1
 fi
 
 export ALCF_INFERENCE_URL="${ALCF_INFERENCE_URL:-https://inference-api.alcf.anl.gov/resource_server/sophia/vllm/v1}"

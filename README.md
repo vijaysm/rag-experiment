@@ -245,6 +245,12 @@ python inference_auth_token.py authenticate                  # once; Globus logi
 export ALCF_AI_TOKEN=$(python inference_auth_token.py get_access_token)
 ```
 
+Keep `inference_auth_token.py` in your home directory (or point `ALCF_AUTH_SCRIPT`
+at it) and install `globus-sdk` in the environment (`pip install globus-sdk`):
+then `scripts/alcf_env.sh` fetches a fresh token by itself whenever
+`ALCF_AI_TOKEN` is unset, also inside batch jobs, from the Globus login saved by
+`authenticate` (it lasts about six months of use).
+
 **2. Select the service** in the shell (login node or inside a job):
 
 ```bash
