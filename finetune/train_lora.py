@@ -42,6 +42,10 @@ def load_examples(path: str, limit: int | None, seed: int) -> list[dict]:
     return [{"prompt": r["messages"][:-1], "completion": r["messages"][-1:]} for r in rows]
 
 
+LORA_TARGETS = (r"^(?!.*(vision|audio|multi_modal|embed_vision|embed_audio)).*"
+                r"\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$")
+
+
 def drop_overlong(rows: list[dict], tokenizer, max_length: int) -> list[dict]:
     """Drop examples longer than max_length tokens, and say how many.
 
@@ -128,7 +132,9 @@ def main() -> None:
         tokenizer = AutoTokenizer.from_pretrained(args.model)
         model = AutoModelForCausalLM.from_pretrained(
             args.model, dtype=args.dtype, attn_implementation="eager")
-        target_modules = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+        # Text layers only: multimodal checkpoints (Gemma 3, Gemma 4) also have vision/audio towers
+        # with the same layer names, and Gemma 4 wraps those in layers PEFT cannot adapt.
+        target_modules = LORA_TARGETS
 
     rows = drop_overlong(rows, tokenizer, args.max_length)
     n_eval = max(1, int(len(rows) * args.eval_frac))
@@ -154,6 +160,9 @@ def main() -> None:
         save_steps=200,
         report_to="none",
         seed=args.seed,
+        # Recompute activations in the backward pass: fits 4096-token examples of 4-8B models on one GPU.
+        gradient_checkpointing=not args.smoke,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
     )
     trainer = SFTTrainer(model=model, args=cfg, train_dataset=train, eval_dataset=held_out,
                          processing_class=tokenizer, peft_config=peft_config)
