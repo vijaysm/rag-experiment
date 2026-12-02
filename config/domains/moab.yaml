@@ -1,56 +1,79 @@
-# Domain bundle for MOAB: mesh handling, mbtempest remapping, the iMOAB coupling
-# API used by the E3SM MOAB driver, and pre-processing tools (map files,
-# SCRIP/H5M conversion, IC file generation).
+# MOAB knowledge base: MOAB and iMOAB, the MOAB and TempestRemap tools, MCT, the
+# E3SM coupler drivers (driver-moab next to driver-mct), the MOAB documentation and
+# SIGMA sites, MOAB publications and MOAB pages of the E3SM Confluence. General E3SM
+# content (CIME, components, machines) lives in e3sm.yaml.
+#
+# Git sources are pinned so every permalink and fact is reproducible:
+#   kb --domain config/domains/moab.yaml fetch && kb fetch-apidocs && kb ingest
 name: moab
 description: >
-  MOAB (Mesh-Oriented datABase): mesh I/O and manipulation, mbtempest mesh
-  generation and conservative remapping weights, the iMOAB coupling API used in
-  E3SM, and offline workflows for map files and initial condition generation.
+  MOAB mesh database, the iMOAB coupling interface, MOAB and TempestRemap command line
+  tools, the MCT coupling toolkit, and the E3SM MOAB and MCT coupler drivers.
 
 sources:
-  - name: MOAB
+  - name: moab
     type: git_repo
+    local_path: data/sources/moab
     url: https://bitbucket.org/fathomteam/moab
-    local_path: data/repos/MOAB
-    acl_group: public
-    ref: master
+    web_url: "{url}/src/{sha}/{path}#lines-{start}:{end}"
+    rev: b43f3e3f731c3df5d16bd9aa1f2c418ede1a8d60
     include:
-      - "*.md"
-      - "doc/**/*.md"
       - "doc/details/*.h"
-      - "tools/docs/*.md"
-      - "src/**/*.cpp"
-      - "src/**/*.hpp"
-      - "src/**/*.h"
-      - "src/**/*.c"
-      - "src/**/*.F90"
-      - "tools/**/*.cpp"
-      - "tools/**/*.hpp"
-      - "tools/**/*.h"
-      - "tools/**/*.py"
-      - "examples/**/*.cpp"
-      - "examples/**/*.py"
-      - "examples/**/*.F90"
-      - "itaps/**/*.cpp"
-      - "itaps/**/*.hpp"
-      - "itaps/**/*.h"
-      - "itaps/**/*.F90"
-      - "test/mbtempest_regression/**"
-      - "pymoab/**/*.py"
-      - "pymoab/**/*.pyx"
-      - "pymoab/**/*.pxd"
-      - "**/CMakeLists.txt"
-      - "config/*.cmake"
+      - "*.md"
+      - "tools/**"
+      - "src/**"
+      - "examples/**"
+      - "pymoab/**"
+      - "test/parallel/imoab_*"
+      - "test/**/*imoab*"
+      - "test/**/*[Rr]emap*"
+      - "test/**/*coupler*"
     exclude:
-      - "deprecated/**"
-      - "MeshFiles/**"
-      - "examples/old/**"
-      - "**/*.h5m"
-      - "**/*.nc"
-      - "**/*.vtk"
-      - "**/*.exo"
-      - "**/*.g"
-    max_file_kb: 600
+      - "*.h5m"
+      - "*.g"
+      - "*.exo"
+      - "*.nc"
+      - "*.vtk"
+      - "*.cub"
+      - "*.gz"
+      - "*.png"
+      - "*.jpg"
+      - "*.pdf"
+      - "*.stl"
+      - "*.msh"
+      - "**/Makefile.in"
+
+  - name: tempestremap
+    type: git_repo
+    local_path: data/sources/tempestremap
+    url: https://github.com/ClimateGlobalChange/tempestremap
+    rev: f2fa1680cd87c00f85433e014718b6c3ea8d884e
+    include: ["src/**", "README.md", "test/**"]
+    exclude: ["*.g", "*.nc"]
+
+  - name: mct
+    type: git_repo
+    local_path: data/sources/mct
+    url: https://github.com/MCSclimate/MCT
+    rev: 833cba58e3a7e4b0e180436ae2bc96c7201a0291
+    include: ["mct/**", "mpeu/**", "doc/**", "README*"]
+    exclude: ["*.pdf", "*.ps", "*.eps"]
+
+  - name: e3sm
+    type: git_repo
+    local_path: data/sources/e3sm
+    url: https://github.com/E3SM-Project/E3SM
+    rev: 5cfd7f65a562104875184721ebf34f4268c7658b
+    sparse: [driver-moab, driver-mct, components, share]
+    include: ["driver-moab/**", "driver-mct/**"]
+    # Component and share code is indexed only where it talks to iMOAB.
+    contains:
+      - paths: ["components/**/*.F90", "components/**/*.cpp", "components/**/*.hpp", "share/**/*.F90"]
+        pattern: "imoab"
+
+  - name: manuscripts
+    type: local_docs
+    local_path: data/manuscripts
 
   # MOAB Doxygen documentation - crawled and versioned daily
   # Covers User's Guide, Tools (mbconvert, mbtempest, etc.), iMOAB, metadata conventions
@@ -156,9 +179,24 @@ sources:
       SIGMA/MOAB project content; authorized for fine-tuning by the MOAB
       project lead (V. Mahadevan), 2026-11-19
 
+# Published Doxygen pages; `kb fetch-apidocs` caches their search index, which is the
+# only source of doc_url links (none are synthesised).
+apidocs:
+  base_url: https://web.cels.anl.gov/projects/sigma/docs/moab/
+  cache_dir: data/apidocs/moab
+  source: moab
+
 structured:
-  repo: MOAB
-  tool_options:
-    - "tools/*.cpp"
-  c_api:
-    - "src/moab/iMOAB.h"
+  - extractor: imoab_api
+    source: moab
+  - extractor: imoab_calls
+    sources: [moab, e3sm]
+  - extractor: moab_tools
+    source: moab
+    makefile: [tools/Makefile.am, tools/geometry/Makefile.am, tools/mcnpmit/Makefile.am]
+  - extractor: tempest_cli
+    source: tempestremap
+  - extractor: driver_pairs
+    source: e3sm
+  - extractor: apidocs
+    source: moab

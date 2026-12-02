@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kb-assistant"
 version = "0.1.0"
-description = "Retrieval + MCP knowledge assistant for E3SM (and later MOAB)"
+description = "Retrieval + MCP knowledge assistant for MOAB, iMOAB, TempestRemap and the E3SM MOAB coupler"
 requires-python = ">=3.10"
 dependencies = [
     "pyyaml>=6",
@@ -21,6 +21,9 @@ dependencies = [
 embed = ["sentence-transformers>=3", "tiktoken>=0.6"]
 # Cross-encoder reranking
 rerank = ["sentence-transformers>=3"]
+# Model backends for `kb ask` and `kb eval-answers`.
+anthropic = ["anthropic>=2,<3"]
+openai = ["openai>=3,<4"]
 # LoRA fine-tuning (finetune/train_lora.py); tested with torch 2.15, transformers 5.22,
 # peft 0.21, trl 1.17.
 train = ["torch>=2.4", "transformers>=4.56", "peft>=0.17", "trl>=0.24", "datasets>=3", "accelerate>=1"]

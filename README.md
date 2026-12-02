@@ -1,32 +1,46 @@
 # E3SM + MOAB knowledge assistant (MCP server + retrieval)
 
-An MCP server that answers E3SM and MOAB questions from an index of the E3SM
-and MOAB repositories (docs, CIME XML configs, MOAB tools and the iMOAB API,
-code), the E3SM Confluence wiki, and a citable catalog of publications. Slack
-comes later.
+An MCP server that answers E3SM and MOAB questions from an index of the E3SM,
+CIME and MOAB repositories (docs, CIME XML configs, code), TempestRemap, MCT and
+the E3SM MOAB and MCT coupler drivers, the MOAB documentation and SIGMA sites,
+the E3SM Confluence wiki, and a citable catalog of publications. Slack comes
+later.
 
 **Every result carries a citation**: `cite` (readable reference) and `url`
 (a GitHub/Bitbucket permalink at the indexed commit, a DOI for papers, or the
-Confluence page URL and version for wiki pages). The
-server instructions and the `kb ask` prompt require answers to cite retrieved
-results inline as `[n]` and never to cite anything that was not retrieved.
+Confluence page URL and version for wiki pages). MOAB API results also carry
+`doc_url`, a link to the published MOAB documentation when the symbol is
+documented there. The server instructions, the `kb ask` agents and its
+`--mode rag` prompt require answers to cite retrieved results and never to cite
+anything that was not retrieved.
 
 Each knowledge domain is a YAML file in `config/domains/` (`e3sm.yaml`,
 `moab.yaml`); all of them are loaded unless you pass `--domain`.
+
+| Domain | Sources |
+| --- | --- |
+| `e3sm` | `E3SM` and `CIME` (at E3SM's pin) with CIME XML facts, E3SM Confluence, `e3sm-papers`, manuscripts |
+| `moab` | `moab`, `tempestremap`, `mct` and a sparse `e3sm` checkout (`driver-moab`, `driver-mct`, component files that mention iMOAB), all pinned by revision, with iMOAB/tool/driver facts; MOAB docs and SIGMA sites, MOAB Confluence pages, `moab-papers` |
 
 ## Quick start
 
 ```bash
 pip install -e .                      # Python >= 3.10
-kb repos sync                         # E3SM (GitHub), CIME at E3SM's pin, MOAB (Bitbucket)
+kb repos sync                         # E3SM (GitHub) and CIME at E3SM's pin, into data/repos/
+kb fetch                              # MOAB, TempestRemap, MCT, E3SM drivers at their pinned revisions, into data/sources/
+kb fetch-apidocs                      # cache the published MOAB Doxygen search index into data/apidocs/
 kb papers fetch --mailto you@anl.gov  # build publication catalogs (OpenAlex), see below
 kb -v ingest                          # writes data/kb.sqlite
 kb search "how do I generate mapping files for a new grid"
 kb lookup grid ne30pg2_r05_IcoswISC30E3r5
-kb lookup tool_option "mbtempest --order"
-kb lookup api iMOAB_LoadMesh
+kb lookup imoab_function iMOAB_RegisterApplication
+kb lookup tool mbtempest
 kb eval eval/e3sm_seed.yaml && kb eval eval/moab_seed.yaml
+python -m pytest tests
 ```
+
+`--db` and `--domain` are global options and go before the command:
+`kb --db /path/to/kb.sqlite --domain config/domains/moab.yaml serve`.
 
 ## Code repositories: E3SM, CIME and MOAB
 
@@ -36,7 +50,10 @@ kb eval eval/e3sm_seed.yaml && kb eval eval/moab_seed.yaml
 | --- | --- | --- |
 | `E3SM` | github.com/E3SM-Project/E3SM | tip of `ref` (master) |
 | `CIME` | github.com/ESMCI/cime | exactly the commit E3SM pins for its `cime` submodule |
-| `MOAB` | bitbucket.org/fathomteam/moab | tip of `ref` (master) |
+
+MOAB, TempestRemap, MCT and the E3SM coupler drivers are sources of the `moab`
+domain instead, cloned by `kb fetch` under `data/sources/` at the revisions
+pinned in `config/domains/moab.yaml` (`rev`; the E3SM checkout is sparse).
 
 CIME is its own source (`submodule_of: E3SM`, `submodule_path: cime`), so CIME
 results cite the CIME repository at the pinned commit, e.g.
@@ -57,8 +74,8 @@ shallow clone it made; it reports "skipped" and indexes the files as they are.
 `kb repos status` shows each source's commit and whether CIME matches E3SM's pin.
 
 At the commits above (Nov 2026) indexing takes about 10 s on a laptop-class CPU:
-E3SM ~33k chunks, CIME ~1.8k, MOAB ~5.8k, plus ~4.6k exact facts (~320 MB SQLite
-before embeddings).
+E3SM ~33k chunks and CIME ~1.8k, plus ~4.5k exact CIME facts. The MOAB domain is
+measured below.
 
 **Testing without a GPU first:** see [docs/TESTING.md](docs/TESTING.md) for the
 ladder from a mock model and a laptop-sized Gemma (Ollama) or hosted Gemma, through
@@ -69,53 +86,216 @@ a CPU training smoke test, to a single GPU and then the cluster.
 ```json
 {
   "mcpServers": {
-    "e3sm-kb": {
+    "e3sm-moab-kb": {
       "command": "kb",
       "args": ["--db", "/path/to/data/kb.sqlite", "serve"],
-      "cwd": "/path/to/e3sm-assistant"
+      "cwd": "/path/to/rag-experiment"
     }
   }
 }
 ```
 
-For a shared server on a GPU or login node:
-`kb serve --transport streamable-http --host 0.0.0.0 --port 8765` (put it behind
-your lab's SSO or an SSH tunnel; it has no auth of its own yet).
+For a shared server: `kb serve --transport streamable-http --host 0.0.0.0 --port 8765`.
+It has no authentication of its own; put it behind SSO or an SSH tunnel.
 
 ### Tools
 
 | Tool | What it does |
 | --- | --- |
-| `search(query, k, kind, source, domain)` | Hybrid search: exact-identifier facts, BM25 over prose, BM25 over everything, a component lane when the question names one (EAM, ELM, MPAS-Ocean ...), and dense vectors if configured; fused by reciprocal rank |
-| `lookup_compset(name)` | Alias or long name -> long name, file and line |
-| `lookup_grid(alias)` | Grid alias -> component grids and mask |
-| `lookup_machine(name)` | `config_machines.xml` entry: compilers, MPI libs, tasks per node, inputdata/scratch roots, batch system |
-| `lookup_namelist_variable(name, component)` | Type, group, valid values, description |
-| `lookup_tool_option(tool, option)` | MOAB tool flags parsed from source, e.g. `mbtempest --order` (omit option to list all) |
-| `lookup_api(name)` | Documented iMOAB functions: brief, parameters, collective/local, signature |
-| `read_file(path, start_line, end_line, source)` | Read more of an indexed file in `E3SM` or `MOAB` (max 400 lines; no path traversal); returns a permalink |
-| `list_sources()` | What is indexed and at which commit |
+| `search(query, k, source, kind, domain, rerank)` | Hybrid search: exact-identifier facts, BM25 over prose, BM25 over everything, a code lane for "which function ..." questions, a component lane when the question names one (EAM, ELM, MPAS-Ocean ...), and dense vectors if configured; fused by reciprocal rank, optionally reranked |
+| `lookup_compset(name)` | E3SM: alias or long name -> long name, file and line |
+| `lookup_grid(alias)` | E3SM: grid alias -> component grids and mask |
+| `lookup_machine(name)` | E3SM: `config_machines.xml` entry: compilers, MPI libs, tasks per node, inputdata/scratch roots, batch system |
+| `lookup_namelist_variable(name, component)` | E3SM: type, group, valid values, description |
+| `lookup_imoab_function(name)` | MOAB: signature, parameters and description from `iMOAB.h`, with `url` (source) and `doc_url` (published docs) |
+| `find_imoab_calls(function, source, limit)` | MOAB: call sites of an iMOAB function with file, line, enclosing routine and permalink |
+| `lookup_tool(name)` | MOAB: a MOAB or TempestRemap executable: sources, build condition, parsed options |
+| `list_tools(source)` | MOAB: all known executables |
+| `compare_drivers(name)` | MOAB: a `driver-moab` file next to its `driver-mct` counterpart: routines in common and on one side only. When a stem names several files, the one present in both drivers is returned and `other_matches` lists the rest; a path selects a specific file |
+| `lookup_api_doc(symbol)` | MOAB: published documentation pages for a class, function, file or page |
+| `read_file(path, start_line, end_line, source)` | Read more of an indexed file (max 400 lines; confined to the source checkout); returns a permalink |
+| `list_sources()` | What is indexed, per domain, at which commit, and the docs version |
 
-## Use it with an open-weight model (e.g. Gemma) on your GPU node
+The E3SM lookups are offered when a loaded domain parses CIME XML (`structured:`
+as a mapping), the MOAB tools when one runs the fact extractors (`structured:` as
+a list of `{extractor, ...}` entries).
+
+### Documentation links
+
+`doc_url` values come only from the Doxygen search index published at
+<https://web.cels.anl.gov/projects/sigma/docs/moab/>; none are constructed from
+names. A symbol missing from that index has `doc_url: null` with the reason
+`not in published docs <version>`. The published docs describe a release
+(5.6.0 when this was written) while the indexed source is a later commit, so
+newer symbols have a source `url` but no `doc_url`.
+
+## What a full ingest produced
+
+Measured on 2026-11-12 at the pinned revisions, without embeddings:
+
+| | |
+| --- | --- |
+| Chunks | 10274 (moab 6183 + 91 fact, tempestremap 814 + 27, mct 906, e3sm 2196 + 57) |
+| iMOAB functions | 63 (49 with a `doc_url`) |
+| iMOAB call sites | 1622 (e3sm 636, moab 986) |
+| Tools | 28 MOAB (15 with parsed options), 27 TempestRemap |
+| Driver file pairs | 57 (45 in both drivers, 8 MCT only, 4 MOAB only) |
+| Published doc entries | 8157 (87 index files, none missing) |
+| Seed eval (`eval/moab_seed.yaml`, k=8) | recall 20/25 = 0.80, MRR 0.48 |
+
+Known limits:
+
+* Thirteen MOAB tools do not use `ProgOptions`; they are recorded with their
+  sources and documentation but `options_parsed` is false.
+* Fourteen iMOAB functions (the coverage, intersection, projection-weight and
+  map-file calls) are not in the published 5.6.0 index and have no C `doc_url`;
+  where the Fortran interface page exists it is returned as `fortran_doc_url`.
+* Section anchors on guide pages (`page.html#section`) are taken from the
+  `\section` ids in the indexed checkout; the page itself comes from the
+  published index. If a section was renamed since 5.6.0 the link opens the
+  page at its top.
+* The five seed-eval misses are questions about the E3SM driver, TempestRemap
+  overlap generation and a beginner example, where lexical ranking prefers MOAB
+  documentation pages. Checked for two of them: `search` with `source="e3sm"`
+  returns the expected prep modules for the intersection question, and
+  `find_imoab_calls("iMOAB_ComputeCommGraph")` returns the driver call sites.
+
+## Ask questions (agents)
+
+`kb ask` answers a question from the index. A planner splits it into at most
+three research tasks, one researcher per task calls the tools listed above
+(in-process, the same functions the MCP server exposes), and a writer composes
+the answer. Every link in the answer is then checked in code against the links
+the tools returned in that run.
 
 ```bash
-vllm serve <gemma-model-id> --port 8000            # OpenAI-compatible API
-export KB_LLM_URL=http://gpu-node:8000/v1 KB_LLM_MODEL=<gemma-model-id>
-export KB_LLM_MERGE_SYSTEM=1                        # if the chat template rejects a system role
-kb ask "What compset should I use for a fully coupled pre-industrial run?"
+pip install -e '.[anthropic]'     # or '.[openai]'
+export ANTHROPIC_API_KEY=...      # or OPENAI_API_KEY; keys are read by the SDKs from the environment
+kb ask "How does the MOAB driver apply projection weights, and what is the MCT equivalent?"
+kb ask "What does mbsize report?" --mode single --trace run.jsonl
+kb eval-answers eval/moab_seed.yaml --limit 5 --out answers.jsonl
 ```
 
-`kb ask` retrieves passages and asks the model to answer only from them with
-`[n]` citations. Any MCP-capable agent framework can instead drive the model and
-call the tools above.
+`kb ask --mode rag` skips the agents: it retrieves passages once and asks an
+OpenAI-compatible server (`KB_LLM_URL`, `KB_LLM_MODEL`, e.g. a vLLM-served
+fine-tuned model) to answer from them; `kb eval --answers FILE` scores such
+answers. Both read `KB_LLM_MODEL`, so unset it or pass `--model` when switching
+between the two.
 
-### Optional: dense embeddings
+| Setting | Meaning |
+| --- | --- |
+| `KB_LLM_PROVIDER` / `--provider` | `anthropic` (default) or `openai` |
+| `KB_LLM_MODEL` / `--model` | default `claude-opus-5-5` (anthropic), `gpt-5.3-codex` (openai) |
+| `KB_LLM_EFFORT` | reasoning effort; default `high` for anthropic, the provider default for openai |
+| `KB_LLM_BASE_URL` | openai only: another server that implements the Responses API (`OPENAI_API_KEY` must still be set, to any value the server accepts) |
+| `KB_JUDGE_PROVIDER`, `KB_JUDGE_MODEL` | judge model for `eval-answers`; when neither is set the answering model judges. `KB_JUDGE_EFFORT` and `KB_JUDGE_BASE_URL` apply only when one of them is set |
+
+`kb ask` exit codes: 0 when the answer cites at least one link and all cited
+links were retrieved; 2 when a cited link was not returned by any tool or the
+answer cites nothing (the links are listed on stderr); 1 on a model or setup
+error. `--json` prints the answer with its citations, unverified links and the
+evidence list. `--trace FILE` writes every prompt, model turn and tool call as
+JSON lines, also when the run fails.
+
+`kb eval-answers` records per question whether the answer is cited, whether
+all citations were retrieved, whether an `expect_paths` entry appears in a
+cited link, and a judge verdict (`correct`, `partial`, `incorrect`) against
+`reference_answer`. A question the model fails on is recorded as `error` and
+the run continues; the exit code is then 1.
+
+Limits:
+
+* The citation check proves a link was retrieved in the run, not that it
+  supports the sentence it is attached to.
+* A judge on the same model as the answerer is biased; set `KB_JUDGE_*`.
+* With the Anthropic backend, server-side refusal fallbacks are on, so a turn
+  can be served by a substitute model; the trace records the model of each turn.
+* The agents only read the index. They do not write, build or run code.
+* As of 2026-11-12 neither backend has completed a live run: no Anthropic key
+  was available, and the OpenAI account had no credits (the request reached
+  the API and `kb ask` reported the 429 and exited 1). The request and
+  response handling is tested against fake SDK clients only.
+
+## Fine-tuning data
+
+`kb sft-data` writes training examples for a model that should use the tools
+above the way the agents do: one JSON object per line with `messages` (system,
+user, assistant with `tool_calls`, tool, final assistant answer) and the
+`tools` schemas the MCP server exposes.
+
+```bash
+kb sft-data --out data/sft/moab_train.jsonl --val-out data/sft/moab_val.jsonl
+kb sft-data --out all.jsonl --traces traces/ --arguments object
+```
+
+Two sources of examples:
+
+* **Templates (no model needed).** One question per indexed fact: every iMOAB
+  function (signature and arguments), its E3SM call sites, every tool, every
+  coupler driver pair, the tool list of a source, and a few names that are not
+  in the index, answered by saying so. The tool result in each example is the
+  byte-for-byte output of the tool, and the answer is composed from it.
+* **Traces (`--traces PATH ...`).** `kb ask --trace FILE` runs, or a directory
+  of them from `kb eval-answers QUESTIONS --trace-dir DIR`. A trace becomes an
+  example only when its answer cites at least one link, has no unverified
+  link, and no agent ran out of its tool budget. Multi-agent runs are written
+  as one agent: the researchers' tool calls in order, then the final answer.
+
+Rules applied to both: every link in the final answer must occur in a tool
+result of the same example, or the example is dropped. This check is stricter
+than the one `kb ask` runs: an answer is also dropped when it holds a link the
+check cannot read (no `http://` or `https://` in lower case, a bare host name,
+a Markdown link to a relative path). A trace in which any tool call failed is
+dropped too. Questions in the hold-out files (`--holdout FILE ...`, default
+`eval/moab_seed.yaml`; `--no-holdout` disables it) are dropped, compared
+ignoring case, punctuation and spacing. A template example about a function,
+tool or driver module that the hold-out file's questions, `expect_text` or
+reference answers name (`held_out_entity`) is dropped as well. A question that occurs more than once
+(the same question in two trace files) is kept once.
+About one example in ten is marked `"split": "val"`, decided by a hash of its
+id, except that a category with several examples and none in that tenth gets
+the one with the lowest hash; `--val-out` writes those to a second file. `--arguments object` writes
+tool-call arguments as objects instead of JSON strings. The same index and
+inputs give byte-identical files. The command prints what it kept per
+category and what it dropped and why. It exits 1 when no example was kept, when
+the index, a hold-out file or a `--traces` path is missing or unreadable, or
+when `--out` and `--val-out` are the same file. A trace file that exists but
+cannot be parsed is only counted as dropped.
+
+Run on the index above (2026-11-12, templates only): 218 examples, 193 train
+and 25 validation.
+
+| Category | Examples |
+| --- | --- |
+| `imoab_function` | 63 |
+| `tool` | 55 |
+| `driver_pair` | 56 |
+| `imoab_calls` | 34 |
+| `abstain` | 8 |
+| `tool_list` | 2 |
+
+Nothing was dropped. The 57 driver files give 56 examples because the stem
+`seq_timemgr_mod` names two files (the real pair and a unit-test stub in
+driver-mct), which is one question. By chance of the hash, the validation
+file has no `abstain` or `tool_list` example.
+
+Limits:
+
+* Template answers are formulaic. They teach which tool to call, with what
+  arguments, and to answer with the returned links; they do not teach prose.
+* Template questions about entities that also appear in eval questions are
+  kept; only the eval questions themselves are held out.
+* Traces made from the eval file are dropped by the hold-out. Use a separate
+  questions file to produce training traces.
+* The trace path is tested with scripted model replies only; no live trace
+  has been converted yet (see the note on live runs above).
+
+## Optional: dense embeddings
 
 ```bash
 pip install -e '.[embed]'
-export KB_EMBED_MODEL=BAAI/bge-m3                   # local sentence-transformers
-# or serve it: vllm serve BAAI/bge-m3 --task embed --port 8001
-#              export KB_EMBED_URL=http://gpu-node:8001/v1
+export KB_EMBED_MODEL=BAAI/bge-m3            # local sentence-transformers
+# or: export KB_EMBED_URL=http://gpu-node:8001/v1
 kb ingest --embed
 ```
 
@@ -187,27 +367,38 @@ See `finetune/README.md`. `finetune/build_sft_dataset.py` turns the indexed
 facts into retrieval-aware (RAFT-style) training examples with citations;
 `finetune/build_paper_corpus.py` turns license-cleared papers into
 continued-pretraining text, generated RAFT Q&A, and held-out paper eval questions.
+`kb sft-data` (see "Fine-tuning data" above) writes tool-calling examples for the
+MOAB agent.
+
+`KB_ACL_GROUPS` (default `public`) lists the ACL groups the server and `kb ask` may return.
 
 ## Layout
 
 ```
-config/domains/e3sm.yaml     E3SM repo, CIME facts, e3sm-papers, manuscripts
-config/domains/moab.yaml     MOAB repo, mbtempest/iMOAB facts, moab-papers
+config/domains/e3sm.yaml     E3SM and CIME repos, CIME facts, Confluence, e3sm-papers, manuscripts
+config/domains/moab.yaml     pinned MOAB/TempestRemap/MCT/E3SM-driver sources, extractors, published docs, papers, wiki
 config/references/           curated open-access reference lists (DOI, license, PDF links)
 src/kb_assistant/
-  ingest/git_repo.py         docs, configs, code -> chunks with GitHub permalinks
+  fetch.py                   clone sources at pinned revisions (kb fetch)
+  apidocs.py                 published Doxygen search index -> doc_url lookup
+  facts.py, extract/         iMOAB API and call sites, tools, driver pairs -> exact facts
+  ingest/git_repo.py         docs, configs, code -> chunks with GitHub/Bitbucket permalinks
+  ingest/repos.py            kb repos sync: shallow clones, CIME at E3SM's submodule pin
   ingest/cime_xml.py         compsets, grids, machines, namelists -> exact facts
-  ingest/source_facts.py     MOAB tool options (addOpt) and iMOAB API docs -> exact facts
   ingest/publications.py     reference lists / OpenAlex / BibTeX -> citable catalog -> chunks
   ingest/oa.py               licenses + tiers, Crossref / Unpaywall lookups, PDF link fallbacks
   ingest/local_docs.py       manuscripts (PDF per page, Markdown by section)
   ingest/confluence.py       Confluence REST -> Markdown snapshot -> chunks citing page URL/version
+  ingest/wordpress.py        WordPress export -> Markdown snapshot -> chunks
+  ingest/docs_site.py        crawled documentation sites
   chunking.py                heading-aware Markdown, Fortran/C++/Python unit splitting
   store.py                   SQLite FTS5 (BM25) + vectors + facts; hybrid search
   server.py                  MCP server
-  llm.py                     OpenAI-compatible client for vLLM-served models
   evaluate.py                retrieval recall@k / MRR
+  agent/                     model backends, tool loop, planner/researcher/writer, answer eval
+  sft.py                     tool-calling fine-tuning examples from the index and agent traces
+  llm.py                     retrieve-then-answer prompt (kb ask --mode rag, kb eval --answers)
 eval/*_seed.yaml             seed questions per domain (replace with real Slack/GitHub ones)
-finetune/                    SFT dataset builder + notes
+finetune/                    RAFT dataset builders, LoRA training, notes
 tests/                       python -m unittest discover tests
 ```

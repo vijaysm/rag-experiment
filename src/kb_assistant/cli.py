@@ -1,11 +1,15 @@
-"""Command line: ingest, search, lookup, ask, serve, eval."""
+"""Command line: fetch, fetch-apidocs, repos, ingest, search, lookup, serve, eval, ask,
+eval-answers, sft-data, papers, confluence, wordpress, stats."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import os
+import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 from .config import load_domain
@@ -14,14 +18,28 @@ from .store import Store
 
 DEFAULT_DB = "data/kb.sqlite"
 DOMAIN_DIR = Path("config/domains")
+DEFAULT_HOLDOUT = "eval/moab_seed.yaml"
+LOOKUP_KINDS = ["compset", "grid", "grid_domain", "machine", "namelist",
+                "imoab_function", "imoab_call", "tool", "driver_pair", "api_doc"]
 
 
-def main(argv=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kb")
     p.add_argument("--db", default=DEFAULT_DB)
-    p.add_argument("--domain", action="append", help=f"domain YAML, repeatable (default: every {DOMAIN_DIR}/*.yaml)")
+    p.add_argument("--domain", action="append",
+                   help=f"domain YAML, repeatable (default: every {DOMAIN_DIR}/*.yaml)")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    f = sub.add_parser("fetch", help="clone or update the git sources to their pinned revisions")
+    f.add_argument("--only", nargs="*", help="source names to fetch")
+
+    sub.add_parser("fetch-apidocs", help="download the published API docs search index")
+
+    rp = sub.add_parser("repos", help="clone/update the git repositories, following submodule pins")
+    rp.add_argument("action", choices=["sync", "status"])
+    rp.add_argument("--only", nargs="*", help="source names, e.g. E3SM CIME MOAB")
+    rp.add_argument("--dry-run", action="store_true")
 
     i = sub.add_parser("ingest", help="index the domain's sources")
     i.add_argument("--only", nargs="*", help="source names to (re)index")
@@ -32,15 +50,11 @@ def main(argv=None) -> int:
     s.add_argument("query")
     s.add_argument("-k", type=int, default=8)
     s.add_argument("--kind")
+    s.add_argument("--source")
 
     lk = sub.add_parser("lookup", help="exact fact lookup")
-    lk.add_argument("kind", choices=["compset", "grid", "grid_domain", "machine", "namelist",
-                                     "tool_option", "api"])
+    lk.add_argument("kind", choices=LOOKUP_KINDS)
     lk.add_argument("key")
-
-    a = sub.add_parser("ask", help="retrieve + answer with an OpenAI-compatible LLM")
-    a.add_argument("question")
-    a.add_argument("-k", type=int, default=8)
 
     sv = sub.add_parser("serve", help="run the MCP server")
     sv.add_argument("--transport", default="stdio", choices=["stdio", "sse", "streamable-http"])
@@ -51,15 +65,43 @@ def main(argv=None) -> int:
     ev.add_argument("questions", help="YAML eval file")
     ev.add_argument("-k", type=int, default=8)
     ev.add_argument("--answers", action="store_true",
-                    help="also generate answers with KB_LLM_URL and score their citations")
+                    help="also generate answers with KB_LLM_URL (retrieve, then answer) and score their citations")
     ev.add_argument("--out", help="write answers to this JSONL file (with --answers)")
 
-    sub.add_parser("stats")
+    def agent_options(sp, rag: bool = False):
+        modes = ["multi", "single", "rag"] if rag else ["multi", "single"]
+        sp.add_argument("--mode", default="multi", choices=modes,
+                        help="multi: planner, researchers and writer (default); single: one agent"
+                        + ("; rag: retrieve once, then answer with KB_LLM_URL (no tools)" if rag else ""))
+        sp.add_argument("--provider", help="anthropic or openai (default: KB_LLM_PROVIDER or anthropic)")
+        sp.add_argument("--model", help="default: KB_LLM_MODEL or the provider's default")
+        sp.add_argument("--max-steps", type=int, default=12, help="model turns per agent (default 12)")
 
-    rp = sub.add_parser("repos", help="clone/update the git repositories the domains index")
-    rp.add_argument("action", choices=["sync", "status"])
-    rp.add_argument("--only", nargs="*", help="source names, e.g. E3SM CIME MOAB")
-    rp.add_argument("--dry-run", action="store_true")
+    a = sub.add_parser("ask", help="answer a question from the index with checked citations")
+    a.add_argument("question")
+    agent_options(a, rag=True)
+    a.add_argument("-k", type=int, default=8, help="passages retrieved (--mode rag)")
+    a.add_argument("--trace", help="write every model turn and tool call to this JSONL file")
+    a.add_argument("--json", action="store_true", help="print the answer record as JSON")
+
+    ea = sub.add_parser("eval-answers", help="answer eval: citation checks and a judged verdict per question")
+    ea.add_argument("questions", help="YAML eval file")
+    agent_options(ea)
+    ea.add_argument("--limit", type=int, help="only the first N questions")
+    ea.add_argument("--out", help="write one JSON record per question to this file")
+    ea.add_argument("--trace-dir", help="write each question's run to DIR/<id>.jsonl (input for sft-data --traces)")
+
+    sd = sub.add_parser("sft-data", help="write fine-tuning examples (chat messages with tool calls) as JSONL")
+    sd.add_argument("--out", required=True, help="output JSONL file")
+    sd.add_argument("--val-out", help="write the validation split here instead of into --out")
+    sd.add_argument("--traces", nargs="+", default=[], metavar="PATH",
+                    help="kb ask --trace files, or directories of *.jsonl traces, to convert")
+    sd.add_argument("--no-facts", action="store_true", help="skip the examples templated from the index")
+    sd.add_argument("--holdout", nargs="+", metavar="FILE",
+                    help=f"eval files whose questions are kept out (default {DEFAULT_HOLDOUT})")
+    sd.add_argument("--no-holdout", action="store_true", help="do not hold out any questions")
+    sd.add_argument("--arguments", default="string", choices=["string", "object"],
+                    help="tool-call arguments as a JSON string (default) or as an object")
 
     pp = sub.add_parser("papers", help="build the publication catalog for a domain")
     pp.add_argument("action", choices=["fetch", "import-bib", "seed", "enrich", "pdfs", "list",
@@ -86,6 +128,213 @@ def main(argv=None) -> int:
     wpp.add_argument("--file", help="WXR export (WordPress: Tools -> Export -> All content)")
     wpp.add_argument("--source", help="wordpress source name (default: all)")
 
+    sub.add_parser("stats")
+    return p
+
+
+def format_report(name: str, report: dict) -> str:
+    """Human-readable summary of an ingest_domain report."""
+    out = [f"== {name}"]
+    for src, s in report["sources"].items():
+        line = f"{src:<18} {s['status']:<8} {s['files']} files  {s['chunks']} chunks"
+        if s["revision"]:
+            line += f"  @{s['revision'][:12]}"
+        out.append(line)
+        if s["rev_mismatch"]:
+            out.append(f"  warning: {s['rev_mismatch']}")
+    if "extractors" in report:
+        out.append("extractors:")
+        for ex, e in report["extractors"].items():
+            out.append(f"  {ex:<14} {e['facts']} facts  {len(e['failures'])} failures")
+            out.extend(f"    {path or '-'}: {msg}" for path, msg in e["failures"])
+    elif "facts" in report:
+        out.append(f"facts: {report['facts']}")
+    if report.get("tools_unparsed"):
+        out.append(f"unparsed tools: {', '.join(report['tools_unparsed'])}")
+    if "doc_url" in report:
+        d = report["doc_url"]
+        out.append(f"doc_url: {d['resolved']} resolved, {d['unresolved']} unresolved")
+        a = report["apidocs"]
+        out.append(f"api docs: {a['version']}" if a["available"]
+                   else "api docs cache missing — run kb fetch-apidocs")
+    if "embedded" in report:
+        out.append(f"embedded: {report['embedded']} chunks")
+    return "\n".join(out)
+
+
+def _fetch(domains, only) -> int:
+    from .fetch import fetch_source
+
+    failed = 0
+    for domain in domains:
+        for src in domain.sources:
+            if only is not None and src.name not in only:
+                continue
+            try:
+                status = fetch_source(src)
+            except (subprocess.CalledProcessError, OSError) as e:
+                status, failed = f"failed: {e}", failed + 1
+            print(f"{src.name}: {status}")
+    return 1 if failed else 0
+
+
+def _fetch_apidocs(domains) -> int:
+    from .apidocs import fetch_apidocs
+
+    with_docs = [d for d in domains if d.apidocs.get("base_url") and d.apidocs.get("cache_dir")]
+    if not with_docs:
+        print("no domain has an apidocs base_url/cache_dir", file=sys.stderr)
+        return 1
+    for d in with_docs:
+        m = fetch_apidocs(d.apidocs["base_url"], d.apidocs["cache_dir"])
+        print(f"{d.name}: api docs {m['version']}: {len(m['fetched_files'])} files into {d.apidocs['cache_dir']}")
+        if m["missing"]:
+            print(f"missing: {', '.join(m['missing'])}")
+    return 0
+
+
+def _ask(args, tools, backend) -> int:
+    from .agent.backend import BackendError
+    from .agent.loop import Trace
+    from .agent.orchestrator import answer_question
+
+    trace = Trace(args.trace) if args.trace else None
+    if trace:
+        try:
+            trace.write()  # fail on an unwritable path now, not after the model calls
+        except OSError as e:
+            print(f"error: cannot write trace file {args.trace}: {e}", file=sys.stderr)
+            return 1
+    try:
+        answer = answer_question(args.question, backend, tools, mode=args.mode, max_steps=args.max_steps,
+                                 trace=trace)
+    except BackendError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    finally:
+        if trace:
+            trace.write()
+    if args.json:
+        print(json.dumps({**asdict(answer), "provider": backend.provider, "model": backend.model}, indent=2))
+    else:
+        print(answer.text)
+        if answer.citations:
+            print("\nSources:")
+            for url in answer.citations:
+                label = answer.evidence[url]["label"]
+                print(f"  {url}" + (f"  ({label})" if label else ""))
+    if answer.stopped != "done":
+        print("note: an agent used its whole tool budget; the answer may be incomplete", file=sys.stderr)
+    if answer.unverified:
+        print("warning: these links in the answer were not returned by any tool:", file=sys.stderr)
+        for url in answer.unverified:
+            print(f"  {url}", file=sys.stderr)
+    elif not answer.citations:
+        print("warning: the answer cites no retrieved link", file=sys.stderr)
+    return 0 if answer.citations and not answer.unverified else 2
+
+
+def _judge(backend):
+    """The judge model: KB_JUDGE_PROVIDER / KB_JUDGE_MODEL when set, else the answering backend."""
+    from .agent.backend import backend_from_env
+
+    if not (os.environ.get("KB_JUDGE_PROVIDER") or os.environ.get("KB_JUDGE_MODEL")):
+        return backend
+    return backend_from_env(os.environ.get("KB_JUDGE_PROVIDER") or backend.provider, prefix="KB_JUDGE")
+
+
+def _agent(args, domains, backend) -> int:
+    from .agent.backend import BackendError, backend_from_env
+    from .server import acl_from_env, build_tools
+
+    if not Path(args.db).exists():
+        print(f"error: no index at {args.db}; run kb fetch and kb ingest first", file=sys.stderr)
+        return 1
+    try:
+        backend = backend or backend_from_env(args.provider, args.model)
+        judge = _judge(backend) if args.cmd == "eval-answers" else None
+    except BackendError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    tools = build_tools(Store(args.db), domains, embedder_from_env(), acl_from_env())
+    if args.cmd == "ask":
+        return _ask(args, tools, backend)
+    from .agent.answer_eval import run_answer_eval
+
+    if args.trace_dir:
+        try:
+            Path(args.trace_dir).mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            print(f"error: cannot write trace directory {args.trace_dir}: {e}", file=sys.stderr)
+            return 1
+    return run_answer_eval(args.questions, backend, judge, tools, mode=args.mode, limit=args.limit, out=args.out,
+                           max_steps=args.max_steps, trace_dir=args.trace_dir)
+
+
+def _sft_data(args, domains) -> int:
+    import yaml
+
+    from . import sft
+    from .server import acl_from_env, build_tools
+
+    def fail(message) -> int:
+        print(f"error: {message}", file=sys.stderr)
+        return 1
+
+    with_facts = [d for d in domains if isinstance(d.structured, list) and d.structured]
+    if len(with_facts) != 1:
+        return fail("sft-data needs exactly one domain with fact extractors; pass --domain")
+    domain = with_facts[0]
+    if args.val_out and Path(args.val_out).resolve() == Path(args.out).resolve():
+        return fail("--out and --val-out name the same file")
+    if not Path(args.db).exists():
+        return fail(f"no index at {args.db}; run kb fetch and kb ingest first")
+    holdout, holdout_terms = set(), set()
+    for path in [] if args.no_holdout else args.holdout or [DEFAULT_HOLDOUT]:
+        try:
+            holdout |= sft.load_holdout([path])
+            holdout_terms |= sft.load_holdout_terms([path])
+        except (OSError, yaml.YAMLError, TypeError, KeyError, AttributeError) as e:
+            return fail(f"cannot read questions from hold-out file {path} ({e}); "
+                        "pass --holdout FILE or --no-holdout")
+    traces = []
+    for path in map(Path, args.traces):
+        if path.is_dir():
+            traces += sorted(path.glob("*.jsonl"))
+        elif path.is_file():
+            traces.append(path)
+        else:
+            return fail(f"no trace file or directory at {path}")
+    store = Store(args.db)
+    tools = build_tools(store, domain, embedder_from_env(), acl_from_env())
+    records, counts = sft.build_dataset(store, domain.name, tools, traces=traces, facts=not args.no_facts,
+                                        holdout=holdout, holdout_terms=holdout_terms,
+                                        arguments=args.arguments)
+    if records:
+        val = [r for r in records if r["split"] == "val"] if args.val_out else []
+        main_part = [r for r in records if r["split"] != "val"] if args.val_out else records
+        try:
+            sft.write_jsonl(main_part, args.out)
+            if args.val_out:
+                sft.write_jsonl(val, args.val_out)
+        except OSError as e:
+            return fail(f"cannot write output: {e}")
+        where = f"{len(main_part)} to {args.out}" + (f", {len(val)} to {args.val_out}" if args.val_out else "")
+        print(f"wrote {len(records)} examples ({where})")
+        kept: dict = {}
+        for r in records:
+            kept.setdefault((r["origin"], r["category"]), {"train": 0, "val": 0})[r["split"]] += 1
+        for (origin, category), n in sorted(kept.items()):
+            print(f"{origin:<9} {category:<15} {n['train'] + n['val']:>5}  (train {n['train']}, val {n['val']})")
+    for key, n in sorted(counts.items()):
+        if key.startswith("dropped:"):
+            print(f"dropped   {key.split(':', 1)[1]:<15} {n:>5}")
+    return 0 if records else fail("nothing to write: no example was kept")
+
+
+def main(argv=None, backend=None) -> int:
+    """Run the command line. backend replaces the model selected from the environment (for tests)."""
+    p = build_parser()
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(message)s", stream=sys.stderr)
@@ -95,35 +344,15 @@ def main(argv=None) -> int:
     domains = [load_domain(d) for d in domain_files]
     # One selected domain scopes retrieval to it; with several (the default: all) search everything.
     scope = domains[0].name if len({d.name for d in domains}) == 1 else None
-    store = Store(args.db)
+    description = " ".join(d.description for d in domains)
 
-    if args.cmd == "ingest":
-        from .pipeline import ingest_domain
-
-        emb = embedder_from_env() if args.embed else None
-        if args.embed and emb is None:
-            p.error("--embed needs KB_EMBED_MODEL (and optionally KB_EMBED_URL)")
-        # Propagate --refresh to docs_site sources via options
-        if args.refresh:
-            for d in domains:
-                for s in d.sources:
-                    if s.type == "docs_site":
-                        s.options["refresh"] = True
-        for d in domains:
-            print(json.dumps({d.name: ingest_domain(d, store, args.only, emb)}, indent=2))
-    elif args.cmd == "search":
-        for n, h in enumerate(store.search(args.query, k=args.k, embedder=embedder_from_env(),
-                                           kind=args.kind, domain=scope), 1):
-            c = h.chunk
-            print(f"[{n}] {c.title}  ({c.kind}, {c.path}:{c.start_line}-{c.end_line})\n    {c.url}")
-    elif args.cmd == "lookup":
-        print(json.dumps(store.lookup(args.kind, args.key), indent=2))
-    elif args.cmd == "ask":
-        from .llm import answer
-
-        hits = store.search(args.question, k=args.k, embedder=embedder_from_env(), domain=scope)
-        print(answer(args.question, hits, " ".join(d.description for d in domains)))
-    elif args.cmd == "serve":
+    if args.cmd == "fetch":
+        return _fetch(domains, args.only)
+    if args.cmd == "fetch-apidocs":
+        return _fetch_apidocs(domains)
+    if args.cmd == "repos":
+        return repos_cmd(args, domains)
+    if args.cmd == "serve":
         from .server import build_server
 
         server = build_server(args.db, domains)
@@ -135,27 +364,60 @@ def main(argv=None) -> int:
             except TypeError:  # mcp 1.x keeps them in settings
                 server.settings.host, server.settings.port = args.host, args.port
                 server.run(args.transport)
+        return 0
+    if args.cmd in ("ask", "eval-answers") and args.mode != "rag":
+        return _agent(args, domains, backend)
+    if args.cmd == "sft-data":
+        return _sft_data(args, domains)
+    if args.cmd == "papers":
+        return papers_cmd(args, domains)
+    if args.cmd == "confluence":
+        return confluence_cmd(args, domains)
+    if args.cmd == "wordpress":
+        return wordpress_cmd(args, domains)
+
+    store = Store(args.db)
+    if args.cmd == "ingest":
+        from .pipeline import ingest_domain
+
+        emb = embedder_from_env() if args.embed else None
+        if args.embed and emb is None:
+            p.error("--embed needs KB_EMBED_MODEL (and optionally KB_EMBED_URL)")
+        if args.refresh:
+            for d in domains:
+                for s in d.sources:
+                    if s.type == "docs_site":
+                        s.options["refresh"] = True
+        for d in domains:
+            print(format_report(d.name, ingest_domain(d, store, args.only, emb)))
+    elif args.cmd == "search":
+        hits = store.search(args.query, k=args.k, embedder=embedder_from_env(), kind=args.kind,
+                            source=args.source, domain=scope)
+        for n, h in enumerate(hits, 1):
+            c = h.chunk
+            print(f"[{n}] {c.title}  ({c.kind}, {c.source}:{c.path}:{c.start_line}-{c.end_line})")
+            print(f"    {c.url}")
+            if c.meta.get("doc_url"):
+                print(f"    docs: {c.meta['doc_url']}")
+    elif args.cmd == "lookup":
+        print(json.dumps(store.lookup(args.kind, args.key, domain=scope, fuzzy=True), indent=2))
+    elif args.cmd == "ask":  # --mode rag
+        from .llm import answer
+
+        hits = store.search(args.question, k=args.k, embedder=embedder_from_env(), domain=scope)
+        print(answer(args.question, hits, description))
     elif args.cmd == "eval":
         from .evaluate import run_eval
 
         if args.answers:
             from .evaluate import run_answer_eval
 
-            return run_answer_eval(store, args.questions, " ".join(d.description for d in domains),
-                                   k=args.k, embedder=embedder_from_env(), out=args.out, domain=scope)
+            return run_answer_eval(store, args.questions, description, k=args.k, embedder=embedder_from_env(),
+                                   out=args.out, domain=scope)
         return run_eval(store, args.questions, k=args.k, embedder=embedder_from_env(), domain=scope)
     elif args.cmd == "stats":
         print(json.dumps(store.stats(), indent=2))
-    elif args.cmd == "papers":
-        return papers_cmd(args, domains)
-    elif args.cmd == "confluence":
-        return confluence_cmd(args, domains)
-    elif args.cmd == "repos":
-        return repos_cmd(args, domains)
-    elif args.cmd == "wordpress":
-        return wordpress_cmd(args, domains)
     return 0
-
 
 
 def papers_cmd(args, domains) -> int:

@@ -48,9 +48,11 @@ class Span:
     title: str
     start: int  # 1-based inclusive
     end: int  # 1-based inclusive
+    meta: dict = field(default_factory=dict)  # copied into Chunk.meta
 
 
-def _window(start: int, end: int, title: str, lines: list[str] | None = None) -> list[Span]:
+def _window(start: int, end: int, title: str, lines: list[str] | None = None,
+            meta: dict | None = None) -> list[Span]:
     """Break [start, end] into windows of at most MAX_LINES lines and, when the
     text is given, at most MAX_CHARS characters. Windows end on line boundaries so
     line citations stay exact; a single line longer than MAX_CHARS is kept whole.
@@ -59,7 +61,7 @@ def _window(start: int, end: int, title: str, lines: list[str] | None = None) ->
         return sum(len(x) + 1 for x in lines[a - 1 : b]) if lines is not None else 0
 
     if end - start + 1 <= MAX_LINES and size(start, end) <= MAX_CHARS:
-        return [Span(title, start, end)]
+        return [Span(title, start, end, dict(meta or {}))]
     spans, s, part = [], start, 1
     while s <= end:
         e = min(s + MAX_LINES - 1, end)
@@ -71,7 +73,7 @@ def _window(start: int, end: int, title: str, lines: list[str] | None = None) ->
                     break
                 e += 1
             e = max(e, s)  # a single over-long line is its own window
-        spans.append(Span(f"{title} (part {part})", s, e))
+        spans.append(Span(f"{title} (part {part})", s, e, dict(meta or {})))
         if e == end:
             break
         overlap = min(OVERLAP, (e - s + 1) // 4)
@@ -151,6 +153,40 @@ def split_rst(lines: list[str], doc_title: str) -> list[Span]:
     return spans
 
 
+_DOX_HEADING = re.compile(r"^[\s/*!]*[\\@](page|section|subsection|subsubsection)\s+(\S+)[ \t]*(.*?)\s*$")
+_DOX_PAGE = re.compile(r"[\\@]page\s")
+_DOX_LEVEL = {"page": 0, "section": 1, "subsection": 2, "subsubsection": 3}
+
+
+def split_doxygen_guide(text: str) -> list[Span]:
+    """One span per \\page, \\section, \\subsection and \\subsubsection of a Doxygen guide file.
+
+    Each span's meta holds the page id and the heading's anchor ("" for the page itself),
+    which together locate the section in the published documentation.
+    """
+    lines = text.splitlines()
+    heads: list[tuple[int, int, str, str]] = []  # (line_no, level, id, title)
+    for i, line in enumerate(lines, 1):
+        m = _DOX_HEADING.match(line)
+        if m:
+            heads.append((i, _DOX_LEVEL[m.group(1)], m.group(2), m.group(3) or m.group(2)))
+    spans: list[Span] = []
+    if heads and heads[0][0] > 1:
+        spans.extend(_window(1, heads[0][0] - 1, "(preamble)", lines))
+    stack: list[tuple[int, str]] = []
+    page = ""
+    for idx, (ln, level, ident, title) in enumerate(heads):
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        stack.append((level, title))
+        if level == 0:
+            page = ident
+        end = heads[idx + 1][0] - 1 if idx + 1 < len(heads) else len(lines)
+        meta = {"page": page, "anchor": "" if level == 0 else ident}
+        spans.extend(_window(ln, end, " > ".join(t for _, t in stack), lines, meta))
+    return spans
+
+
 # Fortran program units and C++/Python top-level definitions.
 # Extended to cover interface, type, submodule, etc.
 _FORTRAN_UNIT = re.compile(
@@ -205,6 +241,8 @@ def language_of(path: str) -> str:
         return "python"
     if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx", ".c", ".hxx", ".cu", ".hh")):
         return "cpp"
+    if p.endswith(".dox"):
+        return "doxygen"
     if p.endswith(".md"):
         return "markdown"
     if p.endswith(".rst"):
@@ -217,6 +255,8 @@ def language_of(path: str) -> str:
 def split_file(lines: list[str], path: str, title: str) -> tuple[str, list[Span]]:
     """Return (kind, spans) for a repository file."""
     lang = language_of(path)
+    if (lang == "doxygen" or path.lower().endswith(".h")) and any(_DOX_PAGE.search(line) for line in lines):
+        return "doc", split_doxygen_guide("\n".join(lines))
     if lang == "markdown":
         return "doc", split_markdown(lines, title)
     if lang == "rst":

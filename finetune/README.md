@@ -47,7 +47,19 @@ Fine-tuning and retrieval do different jobs, so use both:
    (correctness and citation accuracy against reference answers) for the model.
    Compare base and fine-tuned on the same retrieved contexts.
 5. **Serve** the merged model or the LoRA adapter with vLLM
-   (`--enable-lora`), and point `KB_LLM_URL` at it.
+   (`--enable-lora`), and point `KB_LLM_URL` at it (`kb ask --mode rag`,
+   `kb eval --answers`).
+
+## Tool-calling data for the MOAB agent
+
+`kb sft-data` writes a second kind of example: chat messages with tool calls,
+templated from the MOAB facts in the index and converted from agent traces (see
+"Fine-tuning data" in the top-level `README.md`). The questions in
+`eval/moab_seed.yaml` are held out. Raw material for trace examples:
+`kb ask QUESTION --trace FILE` writes one JSON line per prompt, model turn (text
+and tool calls) and tool result, and `kb eval-answers QUESTIONS --trace-dir DIR`
+writes one such file per question. `train_lora.py` trains on plain chat
+messages; tool-call examples need a chat template that renders tool calls.
 
 Continued pre-training on raw manuscripts is possible but rarely worth it at
 this scale; putting the manuscripts in the index usually gives more for less.

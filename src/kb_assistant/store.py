@@ -31,9 +31,9 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE INDEX IF NOT EXISTS chunks_src ON chunks(domain, source);
 CREATE TABLE IF NOT EXISTS vectors (chunk_id TEXT PRIMARY KEY, vec BLOB);
 CREATE TABLE IF NOT EXISTS facts (
-    domain TEXT, kind TEXT, key TEXT, key_lower TEXT, path TEXT, line INT, url TEXT,
-    version TEXT, data TEXT, extra_keys TEXT,
-    PRIMARY KEY (domain, kind, key, path, line)
+    domain TEXT, kind TEXT, source TEXT, key TEXT, key_lower TEXT, path TEXT, line INT,
+    url TEXT, doc_url TEXT, version TEXT, data TEXT, extra_keys TEXT,
+    PRIMARY KEY (domain, kind, source, key, path, line)
 );
 CREATE INDEX IF NOT EXISTS facts_key ON facts(kind, key_lower);
 CREATE TABLE IF NOT EXISTS sources (
@@ -70,6 +70,16 @@ _SYNONYMS: dict[str, list[str]] = {
     "namelist": ["nml", "namelist_definition"],
 }
 
+
+# Fact kinds of the extractors (facts.py) that also get a searchable text chunk
+# (titled "<kind> <key>"); CIME facts (ingest/cime_xml.py) all get one.
+FACT_CHUNK_KINDS = ("imoab_function", "tool", "driver_pair")
+
+_CAMEL = re.compile(r"[A-Z][a-z0-9]+[A-Z]\w*")
+_MB_TOOL = re.compile(r"mb[a-z]+")
+_FACT_COLS = "kind, key, path, line, url, doc_url, source, data, version, domain"
+_FACT_INSERT = ("INSERT OR REPLACE INTO facts (domain, kind, source, key, key_lower, path, line, url, doc_url, "
+                "version, data, extra_keys) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
 
 # Prose kinds get their own BM25 lane so code does not crowd them out.
 PROSE_KINDS = ["doc", "paper", "wiki"]
@@ -140,19 +150,31 @@ def fts_query(q: str) -> str:
 
 
 def identifiers(q: str) -> list[str]:
-    """Tokens that look like exact E3SM names: compsets, grids, machines, namelist vars."""
+    """Tokens that look like exact names: E3SM compsets, grids, machines and namelist
+    variables; iMOAB functions, classes, MOAB tools and routines."""
     out = []
     for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9_%.\-]*[A-Za-z0-9]", q):
         if ("_" in tok or "-" in tok or any(ch.isdigit() for ch in tok)
-                or (tok.isupper() and len(tok) >= 4)):
+                or (tok.isupper() and len(tok) >= 4)
+                or _CAMEL.fullmatch(tok) or _MB_TOOL.fullmatch(tok)):
             out.append(tok)
     return out
 
 
-def _fts_escape(q: str) -> str:
-    """Basic sanitization: FTS5 special chars already handled by quoted terms,
-    but guard against unbalanced quotes."""
-    return q.replace("'", "''")
+def _alias_pattern(key: str) -> str:
+    """LIKE pattern (ESCAPE '!') matching key as one whole entry of a JSON list of lowercase strings."""
+    needle = json.dumps(key.lower())
+    for ch in "!%_":
+        needle = needle.replace(ch, "!" + ch)
+    return f"%{needle}%"
+
+
+def _fact(row) -> dict:
+    d = dict(zip(("kind", "key", "path", "line", "url", "doc_url", "source", "data", "version", "domain"), row))
+    d["doc_url"] = d["doc_url"] or None
+    d["data"] = json.loads(d["data"])
+    d["cite"] = f"{d['domain']}: {d['path']} L{d['line']}" + (f" @ {d['version']}" if d["version"] else "")
+    return d
 
 
 class Store:
@@ -166,6 +188,7 @@ class Store:
             self.db.execute("PRAGMA synchronous=NORMAL;")
         except Exception:
             pass
+        self._migrate_facts()
         self.db.executescript(BASE_SCHEMA)
         # Create FTS5 table with best available tokenizer (porter -> unicode61 fallback)
         existing = self.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chunks_fts'").fetchone()
@@ -178,6 +201,22 @@ class Store:
                     continue
             else:
                 raise RuntimeError("FTS5 not available in this SQLite build")
+
+    def _migrate_facts(self) -> None:
+        """Indexes built before facts carried a source and a doc link keep their facts;
+        they get the new columns empty and are rewritten in full on the next ingest."""
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(facts)")]
+        if not cols or "doc_url" in cols:
+            return
+        self.db.execute("ALTER TABLE facts RENAME TO facts_old")
+        self.db.execute("DROP INDEX IF EXISTS facts_key")
+        self.db.executescript(BASE_SCHEMA)
+        self.db.execute(
+            "INSERT OR REPLACE INTO facts (domain, kind, source, key, key_lower, path, line, url, doc_url, "
+            "version, data, extra_keys) SELECT domain, kind, '', key, key_lower, path, line, url, '', version, "
+            "data, lower(extra_keys) FROM facts_old")
+        self.db.execute("DROP TABLE facts_old")
+        self.db.commit()
 
     # ---- writing -------------------------------------------------------
     def clear_source(self, domain: str, source: str) -> None:
@@ -209,14 +248,20 @@ class Store:
             "INSERT OR REPLACE INTO sources VALUES (?,?,?,?,datetime('now'))",
             (domain, source, version, n))
 
+    def forget_source(self, domain: str, source: str) -> None:
+        self.db.execute("DELETE FROM sources WHERE domain=? AND source=?", (domain, source))
+
     def clear_facts(self, domain: str) -> None:
         self.db.execute("DELETE FROM facts WHERE domain=?", (domain,))
 
-    def add_facts(self, domain: str, facts, version: str) -> None:
-        self.db.executemany(
-            "INSERT OR REPLACE INTO facts VALUES (?,?,?,?,?,?,?,?,?,?)",
-            [(domain, f.kind, f.key, f.key.lower(), f.path, f.line, f.url, version,
-              json.dumps(f.data), json.dumps(f.extra_keys)) for f in facts])
+    def add_facts(self, domain: str, facts, version: str | dict[str, str]) -> None:
+        """version: one string for every fact, or a map from a fact's source to its version."""
+        def ver(f):
+            return version.get(f.source, "") if isinstance(version, dict) else version
+
+        self.db.executemany(_FACT_INSERT, [
+            (domain, f.kind, f.source, f.key, f.key.lower(), f.path, f.line, f.url, f.doc_url, ver(f),
+             json.dumps(f.data), json.dumps([k.lower() for k in f.extra_keys])) for f in facts])
 
     def add_vectors(self, ids: list[str], vecs: np.ndarray) -> None:
         self.db.executemany(
@@ -244,10 +289,14 @@ class Store:
     @staticmethod
     def _filters(domain, source, kind, acl_groups, alias="c"):
         where, args = [], []
-        for col, val in (("domain", domain), ("source", source), ("kind", kind)):
+        for col, val in (("domain", domain), ("kind", kind)):
             if val:
                 where.append(f"{alias}.{col}=?")
                 args.append(val)
+        if source:
+            # a source's extracted facts are indexed under "<source>:facts"
+            where.append(f"{alias}.source IN (?, ?)")
+            args += [source, f"{source}:facts"]
         if acl_groups is not None:
             # ACL filter is applied before ranking, never after.
             where.append(f"{alias}.acl_group IN ({','.join('?' * len(acl_groups))})")
@@ -320,31 +369,20 @@ class Store:
         except Exception:
             return []
 
-    def search_facts(self, query, domain=None, acl_groups=None) -> list[Hit]:
-        """Fact chunks whose key exactly matches an identifier in the query."""
-        hits = []
-        cands = identifiers(query)
-        # "mbtempest --order" style tool options: pair each word with each --flag.
-        flags = re.findall(r"(?<![\w-])--?([A-Za-z][\w-]*)", query)
-        words = re.findall(r"[A-Za-z][\w.]*", query)
-        cands += [f"{w} --{f}" for f in flags for w in words]
-        # Dedup candidates preserve order
-        seen_cands: set[str] = set()
-        uniq_cands: list[str] = []
-        for tok in cands:
-            if tok.lower() not in seen_cands:
-                seen_cands.add(tok.lower())
-                uniq_cands.append(tok)
-        for tok in uniq_cands:
-            rows = self.db.execute(
-                "SELECT path, line, kind FROM facts WHERE key_lower=?"
-                + (" AND domain=?" if domain else ""),
-                (tok.lower(), domain) if domain else (tok.lower(),)).fetchall()
-            for path, line, kind in rows:
-                where, args = self._filters(domain, None, "fact", acl_groups)
-                where += ["c.path=?", "c.start_line=?"]
-                for r in self.db.execute("SELECT c.* FROM chunks c WHERE " + " AND ".join(where),
-                                         [*args, path, line]):
+    def search_facts(self, query, domain=None, acl_groups=None, source=None) -> list[Hit]:
+        """Fact chunks whose key (or alias) exactly matches an identifier in the query."""
+        hits, seen = [], set()
+        where, args = self._filters(domain, source, "fact", acl_groups)
+        # Facts from indexes built before facts carried a source have source ''.
+        sql = ("SELECT c.* FROM facts f JOIN chunks c ON c.domain = f.domain "
+               "AND (c.source = f.source || ':facts' OR f.source = '') "
+               "AND c.path = f.path AND c.start_line = f.line AND c.title = f.kind || ' ' || f.key "
+               "WHERE (f.key_lower = ? OR f.extra_keys LIKE ? ESCAPE '!')"
+               + "".join(" AND " + w for w in where) + " ORDER BY f.kind, f.source, f.key")
+        for tok in identifiers(query):
+            for r in self.db.execute(sql, [tok.lower(), _alias_pattern(tok), *args]):
+                if r[0] not in seen:
+                    seen.add(r[0])
                     hits.append(Hit(self._row_to_chunk(r), 1.0))
         return hits
 
@@ -381,7 +419,8 @@ class Store:
                 # "which function implements ...", "where is X defined": give code its own
                 # lane, as prose gets one, so source files are not drowned out by docs.
                 lists.append(self.search_bm25(query, k=n, kinds=["code"], **filters))
-            facts = self.search_facts(query, filters.get("domain"), filters.get("acl_groups"))
+            facts = self.search_facts(query, filters.get("domain"), filters.get("acl_groups"),
+                                      filters.get("source"))
             if facts:
                 lists.append(facts)
             # A named component ("in EAM", "for MPAS-Ocean") gets its own lane.
@@ -410,23 +449,45 @@ class Store:
             hits = self.rerank(query, hits[:top_n], k=k)
         return hits[:k]
 
-    def lookup(self, kind: str, key: str, domain: str | None = None, limit: int = 10) -> list[dict]:
-        """Exact (case-insensitive) match on key, then prefix/substring fallback."""
-        base = "SELECT kind, key, path, line, url, version, data, domain FROM facts WHERE kind=?"
-        args: list = [kind]
-        if domain:
-            base += " AND domain=?"
-            args.append(domain)
-        rows = self.db.execute(base + " AND key_lower=?", [*args, key.lower()]).fetchall()
-        if not rows:  # alternate keys: compset long name, option short/long name
-            rows = self.db.execute(base + " AND lower(extra_keys) LIKE ?",
-                                   [*args, f'%"{key.lower()}"%']).fetchall()
-        if not rows:
-            rows = self.db.execute(base + " AND key_lower LIKE ? ORDER BY length(key) LIMIT ?",
-                                   [*args, f"%{key.lower()}%", limit]).fetchall()
-        return [{"kind": r[0], "key": r[1], "path": r[2], "line": r[3], "url": r[4],
-                 "version": r[5], "data": json.loads(r[6]), "domain": r[7],
-                 "cite": f"{r[7]}: {r[2]} L{r[3]}" + (f" @ {r[5]}" if r[5] else "")} for r in rows]
+    @staticmethod
+    def _fact_where(kind, key, domain, source):
+        where = "kind=? AND (key_lower=? OR extra_keys LIKE ? ESCAPE '!')"
+        args = [kind, key.lower(), _alias_pattern(key)]
+        for col, val in (("domain", domain), ("source", source)):
+            if val:
+                where += f" AND {col}=?"
+                args.append(val)
+        return where, args
+
+    def lookup(self, kind: str, key: str, domain: str | None = None, limit: int = 50,
+               source: str | None = None, fuzzy: bool = False) -> list[dict]:
+        """Facts whose key or alias equals key, case-insensitively; with fuzzy, keys
+        containing it when nothing matches exactly."""
+        where, args = self._fact_where(kind, key, domain, source)
+        rows = self.db.execute(f"SELECT {_FACT_COLS} FROM facts WHERE {where} "
+                               "ORDER BY source, path, line LIMIT ?", [*args, limit]).fetchall()
+        if not rows and fuzzy:
+            sql, args = f"SELECT {_FACT_COLS} FROM facts WHERE kind=? AND key_lower LIKE ?", [kind, f"%{key.lower()}%"]
+            for col, val in (("domain", domain), ("source", source)):
+                if val:
+                    sql += f" AND {col}=?"
+                    args.append(val)
+            rows = self.db.execute(sql + " ORDER BY length(key) LIMIT ?", [*args, limit]).fetchall()
+        return [_fact(r) for r in rows]
+
+    def count_facts(self, kind: str, key: str, domain: str | None = None) -> dict[str, int]:
+        """Number of facts matching key exactly, per source."""
+        where, args = self._fact_where(kind, key, domain, None)
+        return dict(self.db.execute(
+            f"SELECT source, count(*) FROM facts WHERE {where} GROUP BY source ORDER BY source", args).fetchall())
+
+    def list_facts(self, kind: str, domain: str | None = None, source: str | None = None) -> list[dict]:
+        sql, args = f"SELECT {_FACT_COLS} FROM facts WHERE kind=?", [kind]
+        for col, val in (("domain", domain), ("source", source)):
+            if val:
+                sql += f" AND {col}=?"
+                args.append(val)
+        return [_fact(r) for r in self.db.execute(sql + " ORDER BY key_lower, source, path, line", args)]
 
     def stats(self) -> dict:
         return {

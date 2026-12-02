@@ -7,6 +7,11 @@ Eval file format (YAML list):
     expect_paths: [cime_config/config_grids.xml]   # any hit whose path contains one of these
     expect_text: [IcoswISC30E3r5]                  # optional: and whose text contains all of these
     expect_answer: [IcoswISC30E3r5]                # optional: strings the model's answer must contain
+  - id: imoab-getmeshinfo                          # MOAB items may also carry a reference_answer
+    question: What does iMOAB_GetMeshInfo return?
+    category: imoab
+    expect_paths: [src/moab/iMOAB.h]
+    expect_text: [num_visible_vertices]
 
 `kb eval FILE` scores retrieval only. `kb eval --answers FILE` also asks the
 configured model (KB_LLM_URL) and scores its answers: does it cite at all, are

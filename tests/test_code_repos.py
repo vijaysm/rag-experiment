@@ -136,7 +136,7 @@ class SyncAndIngest(unittest.TestCase):
 
         store = Store(self.base / "kb.sqlite")
         report = ingest_domain(self.cfg, store)
-        self.assertEqual(report["CIME"], 5)  # 3 rst sections + py header + submit()
+        self.assertEqual(report["sources"]["CIME"]["chunks"], 5)  # 3 rst sections + py header + submit()
         hits = store.search("which function implements case.submit", k=5, source="CIME")
         sub = next(h.chunk for h in hits if h.chunk.path == "CIME/case/case_submit.py"
                    and "submit" in h.chunk.title)

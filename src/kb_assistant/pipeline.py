@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
+from pathlib import Path
 
+from .apidocs import ApiDocIndex
+from .chunking import Chunk
 from .config import DomainConfig
 from .embeddings import Embedder
+from .extract.tools import _DOC_TITLE
+from .facts import ExtractContext, Fact, run_extractors
 from .ingest.cime_xml import ingest_structured
 from .ingest.confluence import ingest_confluence
-from .ingest.wordpress import ingest_wordpress
 from .ingest.confluence_crawl import ingest_confluence_crawl
 from .ingest.docs_site import ingest_docs_site
-from .ingest.git_repo import ingest_git_repo, repo_revision
+from .ingest.git_repo import ingest_git_repo, repo_revision, rev_mismatch
 from .ingest.local_docs import ingest_local_docs
 from .ingest.publications import ingest_publications
-from .store import Store
+from .ingest.wordpress import ingest_wordpress
+from .store import FACT_CHUNK_KINDS, Store
 
 log = logging.getLogger(__name__)
 
@@ -30,14 +34,102 @@ CONNECTORS = {
     "confluence_crawl": ingest_confluence_crawl,
 }
 
+# Crawlers create their cache directory on first run, so it need not exist beforehand.
+_CRAWLED = ("docs_site", "confluence", "confluence_crawl")
 
-def _chunk_hash(text: str) -> str:
-    return hashlib.sha1(text.encode()).hexdigest()[:12]
+
+class _DocLinker:
+    """Published API-doc URL for chunks of the source the documentation was built from."""
+
+    def __init__(self, apidocs: ApiDocIndex, source: str, root: Path | None):
+        self.apidocs, self.source, self.root = apidocs, source, root
+        self.resolved = self.unresolved = 0
+        self._page_ids: dict[str, str] = {}
+
+    def _markdown_page(self, rel: str) -> str:
+        """Page id from a Markdown file's '# Title {#id}' first line ("" when it has none)."""
+        if rel not in self._page_ids:
+            try:
+                with open(self.root / rel, errors="replace") as fh:
+                    m = _DOC_TITLE.match(fh.readline().rstrip("\n"))
+            except OSError:
+                m = None
+            self._page_ids[rel] = (m.group(2) or "") if m else ""
+        return self._page_ids[rel]
+
+    def url(self, chunk: Chunk) -> str | None:
+        page, anchor = chunk.meta.get("page"), chunk.meta.get("anchor", "")
+        if not isinstance(page, str):  # not a Doxygen guide section
+            page, anchor = (self._markdown_page(chunk.path) if chunk.path.endswith(".md") else ""), ""
+        if page:
+            url, _ = self.apidocs.resolve(page, "page")
+            return f"{url}#{anchor}" if url and anchor and anchor != page else url
+        return self.apidocs.resolve(chunk.path.rsplit("/", 1)[-1], "file")[0]
+
+    def link(self, chunk: Chunk) -> None:
+        if chunk.source != self.source or not self.apidocs.available:
+            return
+        url = self.url(chunk)
+        if url:
+            chunk.meta["doc_url"] = url
+            self.resolved += 1
+        else:
+            self.unresolved += 1
+
+
+def _fact_chunk(cfg: DomainConfig, fact: Fact, version: str) -> Chunk:
+    return Chunk(
+        domain=cfg.name,
+        source=f"{fact.source}:facts",
+        kind="fact",
+        path=fact.path,
+        title=f"{fact.kind} {fact.key}",
+        text=fact.summary(),
+        start_line=fact.line,
+        end_line=fact.line,
+        url=fact.url,
+        version=version,
+        acl_group=cfg.source(fact.source).acl_group,
+        meta={"doc_url": fact.doc_url} if fact.doc_url else {},
+    )
+
+
+def _replace_chunks(store: Store, domain: str, source: str, chunks: list[Chunk], incremental: bool) -> int:
+    """Store a source's chunks. Incremental keeps unchanged chunks (and their vectors)
+    and deletes only those that disappeared; otherwise the source is cleared first."""
+    if incremental:
+        old = {r[0] for r in store.db.execute(
+            "SELECT id FROM chunks WHERE domain=? AND source=?", (domain, source))}
+        stale = old - {c.id for c in chunks}
+        if stale:
+            store.db.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(i,) for i in stale])
+            store.db.executemany("DELETE FROM vectors WHERE chunk_id=?", [(i,) for i in stale])
+            store.db.executemany("DELETE FROM chunks WHERE id=?", [(i,) for i in stale])
+            log.info("%s: removed %d stale chunks", source, len(stale))
+        # Kept chunks are re-added with INSERT OR REPLACE; drop their FTS rows so they are not doubled.
+        store.db.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(c.id,) for c in chunks if c.id in old])
+    else:
+        store.clear_source(domain, source)
+    n = 0
+    for i in range(0, len(chunks), 2000):
+        n += store.add_chunks(chunks[i : i + 2000])
+    return n
 
 
 def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None,
                   embedder: Embedder | None = None, incremental: bool = True) -> dict:
-    report = {}
+    """Index the domain's sources (all, or those named in `only`) and rebuild its facts.
+
+    Missing checkouts, a missing API-docs cache and failing extractors are reported, not raised.
+    """
+    extractors = isinstance(cfg.structured, list) and bool(cfg.structured)
+    apidocs = ApiDocIndex.load(cfg.apidocs.get("cache_dir"))
+    # The extractors need every checkout's file listing; ingest reuses it.
+    ctx = ExtractContext.from_sources(cfg.name, cfg.sources, apidocs) if extractors else None
+    doc_source = cfg.apidocs.get("source", "")
+    doc_root = ctx.root(doc_source) if ctx and doc_source in ctx.sources else None
+    linker = _DocLinker(apidocs, doc_source, doc_root)
+    report: dict = {"sources": {}}
     for src in cfg.sources:
         if only and src.name not in only:
             continue
@@ -45,62 +137,49 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
         if fn is None:
             log.warning("skipping %s: unknown source type %s", src.name, src.type)
             continue
-        # docs_site/confluence_crawl create their cache on crawl, so don't require pre-existing dir
-        if not src.local_path.exists() and src.type not in ("docs_site", "confluence", "confluence_crawl"):
+        entry = {"status": "missing", "files": 0, "chunks": 0, "revision": "", "rev_mismatch": None}
+        report["sources"][src.name] = entry
+        if not src.local_path.exists() and src.type not in _CRAWLED:
             log.warning("skipping %s: %s does not exist", src.name, src.local_path)
             if src.type != "git_repo":
                 # A removed catalog/folder must not leave stale, uncitable chunks behind.
                 store.clear_source(cfg.name, src.name)
-            report[src.name] = "missing"
             continue
-        # For publications/local_docs that are missing, still clear stale as before
-        if not src.local_path.exists():
-            # docs_site will create cache during ingest; other types that are missing
-            # have already been handled above
-            pass
-        # Incremental: keep track of existing IDs to preserve vectors for unchanged chunks
-        existing_ids: set[str] = set()
-        if incremental:
-            rows = store.db.execute("SELECT id FROM chunks WHERE domain=? AND source=?", (cfg.name, src.name)).fetchall()
-            existing_ids = {r[0] for r in rows}
-        # Collect new chunks first, then diff
-        new_chunks = list(fn(src, cfg.name))
-        new_ids = {c.id for c in new_chunks}
-        # Remove only stale chunks (present before but not in new set)
-        if incremental and existing_ids:
-            stale = existing_ids - new_ids
-            if stale:
-                store.db.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(i,) for i in stale])
-                store.db.executemany("DELETE FROM vectors WHERE chunk_id=?", [(i,) for i in stale])
-                placeholders = ",".join("?" for _ in stale)
-                store.db.execute(f"DELETE FROM chunks WHERE id IN ({placeholders})", list(stale))
-                log.info("%s: removed %d stale chunks", src.name, len(stale))
-        else:
-            store.clear_source(cfg.name, src.name)
-        # Add/replace all new chunks (INSERT OR REPLACE handles updates)
-        n, batch = 0, []
-        for chunk in new_chunks:
-            batch.append(chunk)
-            if len(batch) >= 2000:
-                n += store.add_chunks(batch)
-                batch = []
-        n += store.add_chunks(batch)
+        version, kwargs = "", {}
         if src.type == "git_repo":
-            version = repo_revision(src.local_path)[1]
-        elif src.type in ("docs_site", "confluence", "confluence_crawl"):
+            entry["revision"], version = repo_revision(src.local_path)
+            entry["rev_mismatch"] = rev_mismatch(src.local_path, src.rev)
+            if ctx and src.name in ctx.files:
+                kwargs = {"files": ctx.files[src.name]}
+        elif src.type in _CRAWLED:
             version = time.strftime("%Y-%m-%d")
-        else:
-            version = ""
-        store.record_source(cfg.name, src.name, version, len(new_ids))
+        chunks = []
+        for chunk in fn(src, cfg.name, **kwargs):
+            linker.link(chunk)
+            chunks.append(chunk)
+        n = _replace_chunks(store, cfg.name, src.name, chunks, incremental)
+        store.record_source(cfg.name, src.name, version, n)
         store.commit()
-        report[src.name] = n
-        log.info("%s: %d chunks (%d new, %d stale removed)", src.name, len(new_ids), n, len(existing_ids - new_ids) if incremental else 0)
+        entry.update(status="ok", files=len({c.path for c in chunks}), chunks=n)
+        log.info("%s: %d chunks", src.name, n)
 
-    st = cfg.structured
-    if st and (not only or st.get("repo") in only):
-        src = cfg.source(st["repo"])
+    if extractors:
+        # Facts span sources (call sites, driver pairs), so they are always rebuilt as a whole.
+        facts, report["extractors"] = run_extractors(ctx, cfg.structured)
+        versions = {name: repo_revision(ctx.root(name))[1] for name in ctx.sources}
+        store.clear_facts(cfg.name)
+        store.add_facts(cfg.name, facts, versions)
+        for src in cfg.sources:
+            store.clear_source(cfg.name, f"{src.name}:facts")
+        store.add_chunks([_fact_chunk(cfg, f, versions.get(f.source, ""))
+                          for f in facts if f.kind in FACT_CHUNK_KINDS and f.source in ctx.sources])
+        report["facts"] = len(facts)
+        report["tools_unparsed"] = sorted({f.key for f in facts
+                                           if f.kind == "tool" and not f.data.get("options_parsed")})
+    elif cfg.structured and (not only or cfg.structured.get("repo") in only):
+        src = cfg.source(cfg.structured["repo"])
         if src.local_path.exists():
-            facts, fact_chunks, version = ingest_structured(st, src, cfg.name)
+            facts, fact_chunks, version = ingest_structured(cfg.structured, src, cfg.name)
             store.clear_facts(cfg.name)
             store.add_facts(cfg.name, facts, version)
             store.clear_source(cfg.name, f"{src.name}:facts")
@@ -109,6 +188,13 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
             store.add_chunks(fact_chunks)
             report["facts"] = len(facts)
             log.info("facts: %d", len(facts))
+    if cfg.apidocs:
+        report["apidocs"] = {"available": apidocs.available, "version": apidocs.version}
+        report["doc_url"] = {"resolved": linker.resolved, "unresolved": linker.unresolved}
+        # The docs version is kept with the sources so the index can say which docs its links point to.
+        store.forget_source(cfg.name, "apidocs")
+        if apidocs.available:
+            store.record_source(cfg.name, "apidocs", apidocs.version, 0)
     store.commit()
 
     if embedder is not None:
@@ -116,11 +202,10 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
         log.info("embedding %d chunks", len(todo))
         for i in range(0, len(todo), 512):
             part = todo[i : i + 512]
-            # embed with doc prefix (is_query=False)
             texts = [p[1] for p in part]
             try:
                 vecs = embedder.embed(texts, is_query=False)
-            except TypeError:
+            except TypeError:  # embedders without query/document prefixes
                 vecs = embedder.embed(texts)
             store.add_vectors([p[0] for p in part], vecs)
             store.commit()

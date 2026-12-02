@@ -30,13 +30,15 @@ MACHINE_FIELDS = [
 
 @dataclass
 class Fact:
-    kind: str  # compset | grid | grid_domain | machine | namelist | tool_option | api
+    kind: str  # compset | grid | grid_domain | machine | namelist
     key: str
     path: str
     line: int
     data: dict
     url: str = ""
     extra_keys: list[str] = field(default_factory=list)  # e.g. compset long name
+    source: str = ""  # the configured source the file came from
+    doc_url: str = ""
 
     def summary(self) -> str:
         d = self.data
@@ -60,15 +62,6 @@ class Fact:
                 f"Namelist variable {self.key} ({d.get('component')}, group {d.get('group')}, "
                 f"type {d.get('type')}): {d.get('desc', '')}"
             )
-        if self.kind == "tool_option":
-            return (f"{d['tool']} option {d['flags']} ({d.get('type')}): {d.get('desc', '')}").strip()
-        if self.kind == "api":
-            s = f"{self.key}: {d.get('brief', '')}"
-            if d.get("operations"):
-                s += f" Operations: {d['operations']}."
-            if d.get("params"):
-                s += " Parameters: " + "; ".join(d["params"])
-            return f"{s}\nSignature: {d.get('signature', '')}"
         return f"{self.kind} {self.key}"
 
 
@@ -186,12 +179,8 @@ def parse_namelist(path: Path, rel: str) -> list[Fact]:
 def ingest_structured(structured: dict, src: SourceConfig, domain: str):
     """Return (facts, chunks, version) for the structured section of a domain config.
 
-    Keys select parsers: CIME XML (compsets, grids, machines, namelists) and
-    source-code facts (tool_options from ProgOptions::addOpt calls, c_api from
-    documented C headers such as iMOAB.h).
+    Keys select the CIME XML parsers: compsets, grids, machines, namelists.
     """
-    from .source_facts import parse_c_api, parse_tool_options
-
     root = src.local_path
     sha, version = repo_revision(root)
     jobs = [
@@ -199,8 +188,6 @@ def ingest_structured(structured: dict, src: SourceConfig, domain: str):
         ("grids", parse_grids),
         ("machines", parse_machines),
         ("namelists", parse_namelist),
-        ("tool_options", parse_tool_options),
-        ("c_api", parse_c_api),
     ]
     facts: list[Fact] = []
     for key, fn in jobs:
@@ -210,6 +197,7 @@ def ingest_structured(structured: dict, src: SourceConfig, domain: str):
                 continue
             for f in fn(p, rel):
                 f.url = blob_url(src.url, sha, rel, f.line, f.line)
+                f.source = src.name
                 facts.append(f)
     chunks = [
         Chunk(

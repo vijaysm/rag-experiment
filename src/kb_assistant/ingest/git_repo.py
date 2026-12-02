@@ -18,6 +18,10 @@ def repo_revision(root: Path) -> tuple[str, str]:
             ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
         ).stdout.strip()
 
+    # A plain directory nested in some other checkout must not report that checkout's HEAD.
+    top = git("rev-parse", "--show-toplevel")
+    if not top or Path(top).resolve() != root.resolve():
+        return "", ""
     sha = git("rev-parse", "HEAD")
     if not sha:
         return "", ""
@@ -37,11 +41,23 @@ def submodule_paths(root: Path) -> list[str]:
     return [line.split("\t", 1)[1] for line in out.splitlines() if line.startswith("160000 ")]
 
 
-def blob_url(base_url: str, sha: str, path: str, start: int, end: int) -> str:
-    """Permalink to a line range at a commit, for GitHub, GitLab or Bitbucket."""
+def rev_mismatch(root: Path, rev: str) -> str | None:
+    """Message when the checkout at root is not at the pinned rev; None when it is (or unknown)."""
+    if not rev:
+        return None
+    sha, _ = repo_revision(root)
+    if not sha or sha.startswith(rev):
+        return None
+    return f"{root} is at {sha[:12]}, config pins {rev[:12]} (run `kb fetch`)"
+
+
+def blob_url(base_url: str, sha: str, path: str, start: int, end: int, web_url: str = "") -> str:
+    """Permalink to a line range at a commit: web_url template, else GitHub, GitLab or Bitbucket."""
     if not base_url:
         return ""
     base, ref = base_url.rstrip("/").removesuffix(".git"), sha or "HEAD"
+    if web_url:
+        return web_url.format(url=base_url.rstrip("/"), sha=ref, path=path, start=start, end=end)
     if "bitbucket.org" in base:
         anchor = f"#lines-{start}:{end}" if end > start else f"#lines-{start}"
         return f"{base}/src/{ref}/{path}{anchor}"
@@ -52,7 +68,15 @@ def blob_url(base_url: str, sha: str, path: str, start: int, end: int) -> str:
     return f"{base}/blob/{ref}/{path}{anchor}"
 
 
-def ingest_git_repo(src: SourceConfig, domain: str):
+def repo_files(src: SourceConfig):
+    """(abs_path, rel) of the checkout's files that pass the source's filters, skipping
+    submodules (their files belong to another repository, indexed as its own source)."""
+    exclude = list(src.exclude) + [f"{p}/**" for p in submodule_paths(src.local_path)]
+    return iter_files(src.local_path, src.include, exclude, src.max_file_kb, src.contains)
+
+
+def ingest_git_repo(src: SourceConfig, domain: str, files: list[Path] | None = None):
+    """Chunks of the source's files; `files` reuses an already filtered listing of the checkout."""
     root = src.local_path
     if not root.exists():
         raise FileNotFoundError(
@@ -63,9 +87,12 @@ def ingest_git_repo(src: SourceConfig, domain: str):
     parent = src.options.get("submodule_of")
     if parent and version == sha[:7]:
         version = f"{sha[:7]} ({parent} pin)"
-    exclude = list(src.exclude) + [f"{p}/**" for p in submodule_paths(root)]
     meta = {"repo": src.url.removesuffix(".git"), "commit": sha}
-    for abs_path, rel in iter_files(root, src.include, exclude, src.max_file_kb):
+    if files is None:
+        listing = repo_files(src)
+    else:
+        listing = ((p, p.relative_to(root).as_posix()) for p in files)
+    for abs_path, rel in listing:
         try:
             text = abs_path.read_text(errors="replace")
         except OSError:
@@ -90,8 +117,8 @@ def ingest_git_repo(src: SourceConfig, domain: str):
                 text=enriched,
                 start_line=sp.start,
                 end_line=sp.end,
-                url=blob_url(src.url, sha, rel, sp.start, sp.end),
+                url=blob_url(src.url, sha, rel, sp.start, sp.end, src.web_url),
                 version=version,
                 acl_group=src.acl_group,
-                meta=dict(meta),
+                meta={**meta, **sp.meta},
             )

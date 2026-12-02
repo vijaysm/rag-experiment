@@ -179,7 +179,7 @@ def test_pipeline_indexes_wordpress_source(tmp_path):
     wp.import_wxr(_src(root), _wxr(tmp_path, *_all_items()))
     store = Store(tmp_path / "kb.db")
     report = ingest_domain(DomainConfig("moab", "", [_src(root)], {}), store)
-    assert report["sigma-wordpress"] >= 5
+    assert report["sources"]["sigma-wordpress"]["chunks"] >= 5
     hits = store.search("HDF5 native format", k=3, acl_groups=["public"])
     assert hits and hits[0].chunk.url == f"{SITE}/moab/building-moab/"
 

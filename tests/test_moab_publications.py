@@ -1,4 +1,4 @@
-"""MOAB source facts, Bitbucket permalinks, and the publications pipeline (offline)."""
+"""Bitbucket permalinks and the publications pipeline (offline)."""
 
 import json
 import tempfile
@@ -11,35 +11,7 @@ from kb_assistant.config import SourceConfig
 from kb_assistant.ingest import publications as pub
 from kb_assistant.ingest.git_repo import blob_url
 from kb_assistant.ingest.local_docs import ingest_local_docs
-from kb_assistant.ingest.source_facts import parse_c_api, parse_tool_options
 from kb_assistant.store import Store
-
-TOOL_CPP = textwrap.dedent('''\
-    int main() {
-        opts.addOpt< int >( "type,t",
-                            "Type of mesh (default=CS; Choose from "
-                            "[CS=0, RLL=1])",
-                            &meshType );
-        opts.addOpt< std::string >( "fvmethod", "Sub-type method, e.g. \\"normalize\\"", &m );
-    }
-    ''')
-
-API_H = textwrap.dedent('''\
-    /**
-     * \\brief Load a MOAB mesh file in parallel.
-     *
-     * <B>Operations:</B> Collective
-     *
-     * \\param[in] pid (iMOAB_AppID)  The application ID.
-     * \\param[in] filename (iMOAB_String)  The mesh file.
-     * \\return ErrCode  The error code.
-     */
-    ErrCode iMOAB_LoadMesh( iMOAB_AppID pid,
-    #ifdef MOAB_HAVE_MPI
-                            MPI_Comm* comm,
-    #endif
-                            const iMOAB_String filename );
-    ''')
 
 OPENALEX_WORK = {
     "id": "https://openalex.org/W1",
@@ -74,33 +46,13 @@ BIB = textwrap.dedent('''\
     ''')
 
 
-class SourceFacts(unittest.TestCase):
+class Permalinks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
 
     def tearDown(self):
         self.tmp.cleanup()
-
-    def test_tool_options(self):
-        f = self.dir / "mbtempest.cpp"
-        f.write_text(TOOL_CPP)
-        facts = parse_tool_options(f, "tools/mbtempest.cpp")
-        self.assertEqual([x.key for x in facts], ["mbtempest --type", "mbtempest --fvmethod"])
-        self.assertEqual(facts[0].line, 2)
-        self.assertEqual(facts[0].data["flags"], "--type, -t")
-        self.assertIn("Choose from [CS=0, RLL=1]", facts[0].data["desc"])
-        self.assertIn('"normalize"', facts[1].data["desc"])
-
-    def test_c_api(self):
-        f = self.dir / "iMOAB.h"
-        f.write_text(API_H)
-        (fact,) = parse_c_api(f, "src/moab/iMOAB.h")
-        self.assertEqual(fact.key, "iMOAB_LoadMesh")
-        self.assertEqual(fact.line, 10)
-        self.assertEqual(fact.data["operations"], "Collective")
-        self.assertEqual(len(fact.data["params"]), 2)
-        self.assertNotIn("#ifdef", fact.data["signature"])
 
     def test_bitbucket_and_github_permalinks(self):
         self.assertEqual(blob_url("https://bitbucket.org/fathomteam/moab", "abc", "tools/x.cpp", 3, 9),

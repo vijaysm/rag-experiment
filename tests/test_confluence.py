@@ -126,7 +126,7 @@ def test_pipeline_indexes_confluence_and_respects_acl(tmp_path):
     cfl.write_page(snap, meta, body)
     store = Store(tmp_path / "kb.sqlite")
     report = ingest_domain(DomainConfig("e3sm", "", [_src(snap)], {}), store)
-    assert report["e3sm-confluence"] >= 2
+    assert report["sources"]["e3sm-confluence"]["chunks"] >= 2
     hits = store.search("configure MOAB Chrysalis", k=3, acl_groups=["e3sm-internal"])
     assert hits and isinstance(hits[0].chunk, Chunk)
     assert hits[0].chunk.url.startswith(WIKI) and hits[0].chunk.meta["citation"]
