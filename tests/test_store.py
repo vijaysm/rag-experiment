@@ -1,0 +1,104 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from kb_assistant.facts import Fact
+from kb_assistant.store import Store, fts_query, identifiers
+
+OLD_FACTS_DDL = """
+CREATE TABLE facts (
+    domain TEXT, kind TEXT, key TEXT, key_lower TEXT, path TEXT, line INT, url TEXT,
+    version TEXT, data TEXT, extra_keys TEXT,
+    PRIMARY KEY (domain, kind, key, path, line)
+);
+"""
+
+
+class QueryHelpersTest(unittest.TestCase):
+    def test_identifiers(self):
+        found = identifiers("how does iMOAB_GetMeshInfo relate to GenerateOfflineMap and mbtempest")
+        self.assertLessEqual({"iMOAB_GetMeshInfo", "GenerateOfflineMap", "mbtempest"}, set(found))
+        self.assertNotIn("relate", found)
+        self.assertNotIn("how", found)
+
+    def test_identifiers_keep_snake_case_and_class_names(self):
+        found = identifiers("is seq_map_mod related to ParallelComm?")
+        self.assertIn("seq_map_mod", found)
+        self.assertIn("ParallelComm", found)
+
+    def test_fts_query_adds_identifier_phrase(self):
+        q = fts_query("what does iMOAB_GetMeshInfo do?")
+        self.assertIn('"imoab getmeshinfo"', q)
+        self.assertNotIn('"what"', q)
+
+
+class StoreFactsTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = Store(Path(self._tmp.name) / "kb.sqlite")
+        self.addCleanup(self.store.db.close)
+        self.store.add_facts(
+            "moab",
+            [
+                Fact("imoab_call", "iMOAB_GetMeshInfo", "a.F90", 3, {"routine": "r"}, source="e3sm"),
+                Fact("imoab_call", "iMOAB_GetMeshInfo", "a.F90", 9, {"routine": "r"}, source="e3sm"),
+                Fact("imoab_call", "iMOAB_GetMeshInfo", "t.cpp", 3, {}, source="moab", doc_url="https://x/y.html"),
+                Fact("imoab_call", "iMOAB_GetMeshInfoX", "t.cpp", 4, {}, source="moab"),
+                Fact("tool", "mbcmpfiles", "tools/compareFiles.cpp", 1, {}, source="moab",
+                     extra_keys=["mbcmpfiles", "comparefiles"]),
+                Fact("tool", "x_y", "tools/xy.cpp", 1, {}, source="moab", extra_keys=["x_y"]),
+            ],
+            {"moab": "v1", "e3sm": "v2"},
+        )
+
+    def test_lookup_all_rows_case_insensitive(self):
+        rows = self.store.lookup("moab", "imoab_call", "IMOAB_getmeshinfo")
+        self.assertEqual([(r["source"], r["path"], r["line"]) for r in rows],
+                         [("e3sm", "a.F90", 3), ("e3sm", "a.F90", 9), ("moab", "t.cpp", 3)])
+        self.assertEqual(rows[2]["doc_url"], "https://x/y.html")
+        self.assertIsNone(rows[0]["doc_url"])
+        self.assertEqual(set(rows[0]), {"kind", "key", "path", "line", "url", "doc_url", "source", "data"})
+
+    def test_lookup_source_filter_and_limit(self):
+        self.assertEqual(len(self.store.lookup("moab", "imoab_call", "iMOAB_GetMeshInfo", source="e3sm")), 2)
+        self.assertEqual(len(self.store.lookup("moab", "imoab_call", "iMOAB_GetMeshInfo", limit=1)), 1)
+        self.assertEqual(self.store.lookup("other", "imoab_call", "iMOAB_GetMeshInfo"), [])
+
+    def test_lookup_by_extra_key(self):
+        self.assertEqual([r["key"] for r in self.store.lookup("moab", "tool", "compareFiles")], ["mbcmpfiles"])
+
+    def test_lookup_treats_like_wildcards_literally(self):
+        # "_" and "%" must not act as wildcards in the alias match
+        self.assertEqual(self.store.lookup("moab", "tool", "xzy"), [])
+        self.assertEqual(self.store.lookup("moab", "tool", "%"), [])
+        self.assertEqual(self.store.lookup("moab", "tool", "compare"), [])
+
+    def test_count_facts_per_source(self):
+        self.assertEqual(self.store.count_facts("moab", "imoab_call", "imoab_getmeshinfo"), {"e3sm": 2, "moab": 1})
+        self.assertEqual(self.store.count_facts("moab", "imoab_call", "nope"), {})
+
+    def test_list_facts(self):
+        self.assertEqual([r["key"] for r in self.store.list_facts("moab", "tool")], ["mbcmpfiles", "x_y"])
+        self.assertEqual(len(self.store.list_facts("moab", "imoab_call", source="moab")), 2)
+
+    def test_same_key_and_location_in_two_sources_kept(self):
+        self.store.add_facts("moab", [Fact("imoab_call", "iMOAB_GetMeshInfo", "a.F90", 3, {}, source="moab")], {})
+        self.assertEqual(self.store.count_facts("moab", "imoab_call", "iMOAB_GetMeshInfo"), {"e3sm": 2, "moab": 2})
+
+
+class SchemaTest(unittest.TestCase):
+    def test_old_schema_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old.sqlite"
+            db = sqlite3.connect(path)
+            db.executescript(OLD_FACTS_DDL)
+            db.close()
+            with self.assertRaises(RuntimeError) as err:
+                Store(path)
+            self.assertEqual(str(err.exception), "index schema is out of date; re-run kb ingest with a fresh --db")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,84 +1,17 @@
-"""End-to-end test on a tiny fake E3SM tree. Run: python -m unittest discover tests"""
+"""End-to-end ingest of the tiny fake MOAB/TempestRemap/MCT/E3SM trees."""
 
+import shutil
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
+from fixtures import DOCS_BASE as BASE
+from fixtures import FILES, build_fixture, fixture_domain
 from kb_assistant.chunking import split_code, split_markdown
-from kb_assistant.config import load_domain
 from kb_assistant.ingest import matches
 from kb_assistant.pipeline import ingest_domain
-from kb_assistant.store import Store, fts_query, identifiers
-
-FILES = {
-    "docs/user-guide/index.md": """\
-        # User Guide
-        Intro text.
-        ## Running a case
-        Use create_newcase then case.submit.
-        """,
-    "cime_config/allactive/config_compsets.xml": """\
-        <compsets>
-          <compset>
-            <alias>WCYCL1850</alias>
-            <lname>1850SOI_EAM%CMIP6_ELM_MPASSI_MPASO_MOSART_SGLC_SWAV</lname>
-          </compset>
-        </compsets>
-        """,
-    "cime_config/config_grids.xml": """\
-        <grid_data>
-          <model_grids>
-            <model_grid alias="ne30pg2_r05_IcoswISC30E3r5">
-              <grid name="atm">ne30np4.pg2</grid>
-              <grid name="ocnice">IcoswISC30E3r5</grid>
-              <mask>IcoswISC30E3r5</mask>
-            </model_grid>
-          </model_grids>
-        </grid_data>
-        """,
-    "cime_config/machines/config_machines.xml": """\
-        <config_machines>
-          <machine MACH="pm-cpu">
-            <DESC>Perlmutter CPU nodes</DESC>
-            <MAX_MPITASKS_PER_NODE>128</MAX_MPITASKS_PER_NODE>
-          </machine>
-        </config_machines>
-        """,
-    "components/eam/bld/namelist_files/namelist_definition.xml": """\
-        <namelist_definition>
-        <entry id="se_nsplit" type="integer"
-               group="ctl_nl">
-        Number of dynamics steps per physics timestep.
-        </entry>
-        </namelist_definition>
-        """,
-    "components/eam/src/dyn.F90": """\
-        module dyn_mod
-        contains
-          subroutine dyn_init(x)
-            integer :: x
-          end subroutine dyn_init
-        end module dyn_mod
-        """,
-}
-
-DOMAIN = """\
-name: e3sm
-description: test
-sources:
-  - name: E3SM
-    type: git_repo
-    url: https://github.com/E3SM-Project/E3SM
-    local_path: repo
-    include: ["docs/**/*.md", "cime_config/**/*.xml", "components/**/*.F90", "components/*/bld/**/*.xml"]
-structured:
-  repo: E3SM
-  compsets: ["cime_config/allactive/config_compsets.xml"]
-  grids: "cime_config/config_grids.xml"
-  machines: "cime_config/machines/config_machines.xml"
-  namelists: ["components/*/bld/namelist_files/namelist_definition*.xml"]
-"""
+from kb_assistant.store import Store
 
 
 class UnitTests(unittest.TestCase):
@@ -94,60 +27,184 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(titles, ["A", "A > B", "A > B > C", "A > D"])
 
     def test_fortran_units(self):
-        lines = textwrap.dedent(FILES["components/eam/src/dyn.F90"]).splitlines()
+        lines = textwrap.dedent(FILES["mct/mct/m_Rearranger.F90"]).splitlines()
         titles = [s.title for s in split_code(lines, "fortran", "f")]
-        self.assertEqual(titles, ["f: module dyn_mod", "f: subroutine dyn_init"])
-
-    def test_query_helpers(self):
-        q = fts_query("ocean grid in ne30pg2_r05_IcoswISC30E3r5?")
-        self.assertIn('"ne30pg2 r05 icoswisc30e3r5"', q)
-        self.assertIn("ne30pg2_r05_IcoswISC30E3r5", identifiers("ocean grid in ne30pg2_r05_IcoswISC30E3r5?"))
+        self.assertEqual(titles, ["f: module m_Rearranger", "f: subroutine init_"])
 
 
-class EndToEnd(unittest.TestCase):
+class _Ingested(unittest.TestCase):
+    apidocs = True
+    drop = ()
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        base = Path(self.tmp.name)
-        for rel, body in FILES.items():
-            p = base / "repo" / rel
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(textwrap.dedent(body))
-        (base / "e3sm.yaml").write_text(DOMAIN)
-        self.cfg = load_domain(base / "e3sm.yaml", base_dir=base)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        base = Path(self._tmp.name)
+        self.dirs = build_fixture(base)
+        for name in self.drop:
+            shutil.rmtree(self.dirs[name])
+        self.cfg = fixture_domain(self.dirs, apidocs=self.apidocs)
         self.store = Store(base / "kb.sqlite")
-        self.report = ingest_domain(self.cfg, self.store)
+        self.addCleanup(self.store.db.close)
+        self.rep = ingest_domain(self.cfg, self.store)
 
-    def tearDown(self):
-        self.store.db.close()
-        self.tmp.cleanup()
+    def chunks(self, source, path):
+        rows = self.store.db.execute(
+            "SELECT id FROM chunks WHERE domain='moab' AND source=? AND path=?", (source, path)).fetchall()
+        return [r[0] for r in rows]
 
-    def test_facts(self):
-        self.assertEqual(self.report["facts"], 4)
-        c = self.store.lookup("compset", "wcycl1850")[0]
-        self.assertTrue(c["data"]["lname"].startswith("1850SOI_EAM"))
-        self.assertEqual(c["line"], 2)
-        g = self.store.lookup("grid", "ne30pg2_r05_IcoswISC30E3r5")[0]
-        self.assertEqual(g["data"]["grids"]["ocnice"], "IcoswISC30E3r5")
-        m = self.store.lookup("machine", "pm-cpu")[0]
-        self.assertEqual(m["data"]["MAX_MPITASKS_PER_NODE"], "128")
-        n = self.store.lookup("namelist", "se_nsplit")[0]
-        self.assertEqual((n["data"]["component"], n["line"]), ("eam", 2))
+    def hit_for(self, query, path, **kw):
+        return next(h for h in self.store.search("moab", query, k=10, **kw) if h["path"] == path)
 
-    def test_search_ranks_exact_identifier_first(self):
-        hits = self.store.search("Which ocean mesh does ne30pg2_r05_IcoswISC30E3r5 use?", k=3)
-        self.assertEqual(hits[0].chunk.title, "grid ne30pg2_r05_IcoswISC30E3r5")
 
-    def test_search_docs(self):
-        hits = self.store.search("how do I submit a case", k=3)
-        self.assertIn("Running a case", [h.chunk.title.split(" > ")[-1] for h in hits])
+class EndToEnd(_Ingested):
+    def test_report_counts(self):
+        rep = self.rep
+        self.assertEqual(rep["sources"]["moab"]["status"], "ok")
+        self.assertEqual(rep["sources"]["mct"], {"status": "ok", "files": 1, "chunks": 2, "revision": "",
+                                                 "rev_mismatch": None})
+        self.assertTrue(rep["apidocs"]["available"])
+        self.assertEqual(rep["apidocs"]["version"], "5.6.0")
+        self.assertEqual(rep["tools_unparsed"], ["mbsize"])
+        self.assertEqual(rep["extractors"]["imoab_api"], {"facts": 4, "failures": []})
+        self.assertEqual(rep["extractors"]["driver_pairs"]["facts"], 3)
+        self.assertEqual(self.store.stats()["facts"]["tool"], 4)
+
+    def test_apidocs_version_recorded_as_source(self):
+        rows = {s["source"]: s for s in self.store.stats()["sources"]}
+        self.assertEqual((rows["apidocs"]["version"], rows["apidocs"]["chunks"]), ("5.6.0", 0))
+
+    def test_apidocs_version_dropped_when_cache_goes_missing(self):
+        ingest_domain(fixture_domain(self.dirs, apidocs=False), self.store)
+        self.assertNotIn("apidocs", {s["source"] for s in self.store.stats()["sources"]})
+
+    def test_excluded_and_contains(self):
+        self.assertEqual(self.chunks("moab", "test/unrelated.cpp"), [])
+        self.assertEqual(self.chunks("e3sm", "components/eam/src/physics/zm_conv.F90"), [])
+        self.assertTrue(self.chunks("e3sm", "components/eam/src/cpl/atm_comp_mct.F90"))
+
+    def test_guide_chunk_doc_url(self):
+        hit = self.store.search("moab", "MOAB Interface data model", k=5)[0]
+        self.assertEqual(hit["path"], "doc/details/a_userguide.h")
+        self.assertEqual(hit["doc_url"], BASE + "userguide.html#twoone")
+
+    def test_guide_page_chunk_has_no_anchor(self):
+        rows = self.store.db.execute(
+            "SELECT title, meta FROM chunks WHERE path='doc/details/a_userguide.h' ORDER BY start_line").fetchall()
+        import json
+        urls = {title: json.loads(meta).get("doc_url") for title, meta in rows}
+        self.assertEqual(urls["User's Guide"], BASE + "userguide.html")
+        self.assertEqual(urls["User's Guide > 1. Introduction"], BASE + "userguide.html#introduction")
+
+    def test_code_chunk_doc_url_file_page(self):
+        self.assertEqual(self.hit_for("print_usage input_file", "tools/size.cpp", kind="code")["doc_url"],
+                         BASE + "size_8cpp.html")
+        self.assertIsNone(self.hit_for("computeDual imeshType", "tools/mbtempest.cpp", kind="code")["doc_url"])
+
+    def test_tool_doc_markdown_uses_page_id(self):
+        self.assertEqual(self.hit_for("entity types counts size statistics", "tools/docs/mbsize.md")["doc_url"],
+                         BASE + "tools_mbsize.html")
+        # tools_mbtempest is not a page of the published docs
+        self.assertIsNone(self.hit_for("remapping weights TempestRemap", "tools/docs/mbtempest.md")["doc_url"])
+
+    def test_doc_url_only_for_apidocs_source(self):
+        hit = self.hit_for("seq_mctext_gsmapInit", "driver-mct/main/cplcomp_exchange_mod.F90", kind="code")
+        self.assertIsNone(hit["doc_url"])
+        self.assertGreater(self.rep["doc_url"]["resolved"], 0)
+        self.assertGreater(self.rep["doc_url"]["unresolved"], 0)
+
+    def test_lookup_multi_row(self):
+        self.assertEqual(len(self.store.lookup("moab", "imoab_call", "imoab_getmeshinfo")), 2)
+        self.assertEqual(self.store.count_facts("moab", "imoab_call", "iMOAB_GetMeshInfo"), {"e3sm": 1, "moab": 1})
+
+    def test_identifier_query_hits_fact_first(self):
+        hit = self.store.search("moab", "what does iMOAB_RegisterApplication do", k=5)[0]
+        self.assertEqual(hit["path"], "src/moab/iMOAB.h")
+        self.assertEqual((hit["kind"], hit["source"]), ("fact", "moab:facts"))
+        self.assertIn("Signature: ErrCode iMOAB_RegisterApplication(", hit["text"])
+
+    def test_fact_chunk_carries_doc_url(self):
+        hit = self.store.search("moab", "iMOAB_GetMeshInfo", k=5)[0]
+        self.assertEqual(hit["kind"], "fact")
+        self.assertEqual(hit["doc_url"], BASE + "group__iMOABQuery.html#ga696c0")
+        self.assertIn("/src/moab/iMOAB.h#lines-", hit["url"])
+
+    def test_call_sites_and_api_docs_are_lookup_only(self):
+        kinds = {r[0] for r in self.store.db.execute(
+            "SELECT DISTINCT substr(title, 1, instr(title, ' ') - 1) FROM chunks WHERE kind='fact'")}
+        self.assertEqual(kinds, {"imoab_function", "tool", "driver_pair"})
+
+    def test_tool_alias_lookup(self):
+        rows = self.store.lookup("moab", "tool", "compareFiles")
+        self.assertEqual([r["key"] for r in rows], ["mbcmpfiles"])
+        self.assertEqual(rows[0]["doc_url"], BASE + "tools_compareFiles.html")
+
+    def test_api_doc_facts(self):
+        rows = self.store.lookup("moab", "api_doc", "load_file")
+        self.assertEqual(sorted(r["doc_url"] for r in rows),
+                         [BASE + "classmoab_1_1Core.html#a11", BASE + "classmoab_1_1Interface.html#a22"])
+        self.assertEqual({r["data"]["section"] for r in rows}, {"functions"})
+        core = self.store.lookup("moab", "api_doc", "core")
+        self.assertEqual([(r["key"], r["data"]["scope"]) for r in core], [("Core", "moab")])
+
+    def test_search_source_filter_includes_its_facts(self):
+        hits = self.store.search("moab", "iMOAB_GetMeshInfo", k=10, source="e3sm")
+        self.assertTrue(hits)
+        self.assertEqual({h["source"] for h in hits}, {"e3sm"})
+        hits = self.store.search("moab", "iMOAB_GetMeshInfo", k=10, source="moab")
+        self.assertEqual({h["source"] for h in hits}, {"moab", "moab:facts"})
 
     def test_acl_filter(self):
-        self.assertEqual(self.store.search("submit case", k=3, acl_groups=["internal"]), [])
+        self.assertEqual(self.store.search("moab", "iMOAB_GetMeshInfo", k=3, acl_groups=["internal"]), [])
+        self.assertTrue(self.store.search("moab", "iMOAB_GetMeshInfo", k=3, acl_groups=["public"]))
 
-    def test_reingest_is_idempotent(self):
-        before = self.store.stats()["chunks"]
-        ingest_domain(self.cfg, self.store)
-        self.assertEqual(self.store.stats()["chunks"], before)
+    def test_other_domain_is_empty(self):
+        self.assertEqual(self.store.search("other", "iMOAB_GetMeshInfo", k=3), [])
+
+    def test_reingest_idempotent(self):
+        before = self.store.stats()
+        again = ingest_domain(self.cfg, self.store)
+        after = self.store.stats()
+        for s in before["sources"] + after["sources"]:
+            s.pop("ingested_at")
+        self.assertEqual(after, before)
+        self.assertEqual(again["extractors"], self.rep["extractors"])
+
+    def test_only_reingests_one_source_and_keeps_facts(self):
+        before = self.store.stats()
+        rep = ingest_domain(self.cfg, self.store, only=["mct"])
+        self.assertEqual(list(rep["sources"]), ["mct"])
+        after = self.store.stats()
+        self.assertEqual((after["chunks"], after["facts"]), (before["chunks"], before["facts"]))
+
+
+class MissingSourceAndNoApidocs(_Ingested):
+    apidocs = False
+    drop = ("mct",)
+
+    def test_missing_source_and_no_apidocs(self):
+        rep = self.rep
+        self.assertEqual(rep["sources"]["mct"]["status"], "missing")
+        self.assertEqual(rep["sources"]["moab"]["status"], "ok")
+        self.assertFalse(rep["apidocs"]["available"])
+        self.assertIsNone(self.store.search("moab", "MOAB Interface", k=1)[0]["doc_url"])
+        self.assertEqual(rep["doc_url"]["resolved"], 0)
+        self.assertEqual(rep["extractors"]["apidocs"]["facts"], 0)
+        self.assertNotIn("apidocs", {s["source"] for s in self.store.stats()["sources"]})
+        self.assertEqual(rep["extractors"]["imoab_api"]["facts"], 4)
+        fn = self.store.lookup("moab", "imoab_function", "iMOAB_GetMeshInfo")[0]
+        self.assertIsNone(fn["doc_url"])
+        self.assertEqual(fn["data"]["doc_url_reason"], "api docs cache missing")
+
+
+class MissingExtractorSource(_Ingested):
+    drop = ("e3sm",)
+
+    def test_extractor_on_missing_source_is_reported_not_fatal(self):
+        self.assertEqual(self.rep["sources"]["e3sm"]["status"], "missing")
+        self.assertEqual(self.rep["extractors"]["driver_pairs"]["facts"], 0)
+        self.assertTrue(self.rep["extractors"]["driver_pairs"]["failures"])
+        self.assertEqual(self.store.count_facts("moab", "imoab_call", "iMOAB_GetMeshInfo"), {"moab": 1})
 
 
 if __name__ == "__main__":
