@@ -1,0 +1,171 @@
+# Seed retrieval questions for the moab domain (config/domains/moab.yaml).
+# expect_paths are substrings of repository-relative paths that exist at the revisions
+# pinned in that config; a question counts as answered when any hit's path matches.
+# Run: kb eval eval/moab_seed.yaml -k 8
+
+# --- iMOAB API ---------------------------------------------------------------
+- id: imoab-register
+  category: imoab_api
+  question: How do I register an application with iMOAB and get an application id?
+  expect_paths: [src/moab/iMOAB.h, src/iMOAB.cpp, src/iMOABF.F90]
+  expect_text: [iMOAB_RegisterApplication]
+  reference_answer: iMOAB_RegisterApplication takes an application name, an MPI communicator and a component id and returns the application id (pid) used by all later calls.
+
+- id: imoab-load-mesh
+  category: imoab_api
+  question: Which iMOAB function loads a mesh file in parallel and what read options does it take?
+  expect_paths: [src/moab/iMOAB.h, src/iMOAB.cpp]
+  expect_text: [iMOAB_LoadMesh]
+  reference_answer: iMOAB_LoadMesh reads a file into the application's file set, with a read-options string and the number of ghost layers.
+
+- id: imoab-intersection
+  category: imoab_api
+  question: How does iMOAB compute the intersection of two meshes on the sphere?
+  expect_paths: [src/moab/iMOAB.h, src/iMOAB.cpp]
+  expect_text: [iMOAB_ComputeMeshIntersectionOnSphere]
+  reference_answer: iMOAB_ComputeMeshIntersectionOnSphere intersects the source and target application meshes and stores the overlap mesh in a third (intersection) application.
+
+- id: imoab-projection-weights
+  category: imoab_api
+  question: What arguments does iMOAB_ComputeScalarProjectionWeights take for the discretization method and order?
+  expect_paths: [src/moab/iMOAB.h, src/iMOAB.cpp]
+  expect_text: [iMOAB_ComputeScalarProjectionWeights]
+  reference_answer: It takes the intersection application id, a weights identifier, source and target discretization methods and orders, bubble and monotonicity options, and the DoF tag names.
+
+- id: imoab-define-tag
+  category: imoab_api
+  question: How are double-valued tags defined and set on elements through iMOAB?
+  expect_paths: [src/moab/iMOAB.h, src/iMOAB.cpp]
+  expect_text: [iMOAB_SetDoubleTagStorage]
+  reference_answer: iMOAB_DefineTagStorage creates the tags, iMOAB_SetDoubleTagStorage and iMOAB_GetDoubleTagStorage write and read their values for an entity type.
+
+- id: imoab-comm-graph
+  category: imoab_api
+  question: How does iMOAB build the communication graph used to send tag data between a component and the coupler?
+  expect_paths: [src/iMOAB.cpp, src/moab/iMOAB.h, src/parallel/ParCommGraph.cpp, src/parallel/moab/ParCommGraph.hpp]
+  expect_text: [ComputeCommGraph]
+  reference_answer: iMOAB_ComputeCommGraph builds a ParCommGraph between two applications; iMOAB_SendElementTag and iMOAB_ReceiveElementTag then move tag data over it.
+
+# --- MOAB tools --------------------------------------------------------------
+- id: tool-mbsize
+  category: tools
+  question: What does the mbsize tool report about a mesh file?
+  expect_paths: [tools/size.cpp, tools/docs/mbsize.md]
+  reference_answer: mbsize prints entity counts and geometric size statistics (edge lengths, areas, volumes) for a mesh file.
+
+- id: tool-mbconvert
+  category: tools
+  question: How do I convert a mesh between file formats with mbconvert?
+  expect_paths: [tools/convert.cpp, tools/docs/mbconvert.md]
+  reference_answer: mbconvert reads a mesh in any format MOAB supports and writes it in the format implied by the output file name or selected with -f.
+
+- id: tool-mbtempest
+  category: tools
+  question: Which mbtempest options select the remapping method and order when generating a map file?
+  expect_paths: [tools/mbtempest.cpp, tools/docs/mbtempest.md]
+  reference_answer: mbtempest takes the discretization method and order for source and target (for example fv/cgll/dgll) along with the load and intersection options when writing a map.
+
+- id: tool-mbcmpmaps
+  category: tools
+  question: How can I compare two remapping weight map files with MOAB?
+  expect_paths: [tools/compareMaps.cpp, tools/docs/compareMaps.md]
+  reference_answer: mbcmpmaps (compareMaps.cpp) reads two map files and reports differences in their sparse weights.
+
+- id: tool-mbcmpfiles
+  category: tools
+  question: Which tool compares the tag data of two h5m files and reports the differences?
+  expect_paths: [tools/compareFiles.cpp, tools/docs/compareFiles.md]
+  reference_answer: mbcmpfiles (compareFiles.cpp) compares tag values between two h5m files.
+
+- id: tool-mbpart
+  category: tools
+  question: How do I partition a mesh for a parallel run using Zoltan or Metis in MOAB?
+  expect_paths: [tools/mbpart.cpp, tools/docs/mbpart.md]
+  reference_answer: mbpart partitions a mesh into a given number of parts with Zoltan or Metis and writes the partition sets to the output file.
+
+# --- E3SM MOAB coupler -------------------------------------------------------
+- id: cpl-moab-init
+  category: coupler
+  question: Where does the E3SM MOAB driver set up the coupler-side MOAB instance for each component?
+  expect_paths: [driver-moab/main/cplcomp_exchange_mod.F90]
+  reference_answer: cplcomp_exchange_mod.F90 (cplcomp_moab_Init and the per-component migration code) registers the coupler applications and migrates component meshes.
+
+- id: cpl-atm-ocn-intx
+  category: coupler
+  question: Where does the MOAB driver compute the atmosphere-ocean mesh intersection and projection weights?
+  expect_paths: [driver-moab/main/prep_ocn_mod.F90, driver-moab/main/prep_atm_mod.F90]
+  expect_text: [iMOAB_ComputeMeshIntersectionOnSphere]
+  reference_answer: The prep modules call iMOAB_ComputeMeshIntersectionOnSphere followed by the coverage and projection weight calls.
+
+- id: cpl-apply-weights
+  category: coupler
+  question: How does seq_map_map apply projection weights to fields in the MOAB driver?
+  expect_paths: [driver-moab/main/seq_map_mod.F90]
+  expect_text: [iMOAB_ApplyScalarProjectionWeights]
+  reference_answer: seq_map_mod.F90 calls iMOAB_ApplyScalarProjectionWeights on the mapper's intersection application for the field list.
+
+- id: cpl-ocn-merge
+  category: coupler
+  question: How are ocean inputs merged on the coupler in the MOAB driver?
+  expect_paths: [driver-moab/main/prep_ocn_mod.F90]
+  expect_text: [prep_ocn_mrg_moab]
+  reference_answer: prep_ocn_mrg_moab in prep_ocn_mod.F90 merges the mapped fields into the ocean input tags.
+
+- id: cpl-comm-graph
+  category: coupler
+  question: Which driver code calls iMOAB_ComputeCommGraph to connect a component mesh with its coupler copy?
+  expect_paths: [driver-moab/main/cplcomp_exchange_mod.F90]
+  expect_text: [iMOAB_ComputeCommGraph]
+  reference_answer: cplcomp_exchange_mod.F90 computes the communication graphs between component and coupler applications.
+
+# --- MCT versus MOAB ---------------------------------------------------------
+- id: mct-attrvect
+  category: mct_vs_moab
+  question: What is the MCT AttrVect data type and how does it store fields?
+  expect_paths: [mct/m_AttrVect.F90]
+  reference_answer: AttrVect holds integer and real attribute arrays indexed by attribute lists, one column per local point.
+
+- id: mct-smat-mult
+  category: mct_vs_moab
+  question: How does MCT apply a sparse interpolation matrix to an attribute vector?
+  expect_paths: [mct/m_MatAttrVectMul.F90]
+  expect_text: [sMatAvMult]
+  reference_answer: sMatAvMult in m_MatAttrVectMul.F90 multiplies a SparseMatrix (or SparseMatrixPlus) by an AttrVect.
+
+- id: mct-rearranger
+  category: mct_vs_moab
+  question: How does MCT move data between two decompositions of the same grid?
+  expect_paths: [mct/m_Rearranger.F90, mct/m_Router.F90]
+  reference_answer: A Rearranger built from two GlobalSegMaps (using a Router) sends and receives AttrVect data between decompositions.
+
+- id: mct-gsmap
+  category: mct_vs_moab
+  question: How does MCT describe a parallel domain decomposition?
+  expect_paths: [mct/m_GlobalSegMap.F90]
+  reference_answer: A GlobalSegMap lists segments of global indices with their owning process.
+
+# --- TempestRemap ------------------------------------------------------------
+- id: tr-offline-map
+  category: tempestremap
+  question: What command-line options does GenerateOfflineMap accept for the input and output discretization types?
+  expect_paths: [src/GenerateOfflineMapExe.cpp, src/GenerateOfflineMap.cpp]
+  reference_answer: GenerateOfflineMap takes --in_type and --out_type (fv, cgll, dgll) with --in_np and --out_np among its options.
+
+- id: tr-overlap
+  category: tempestremap
+  question: How does TempestRemap generate the overlap mesh between two input meshes?
+  expect_paths: [src/GenerateOverlapMeshExe.cpp, src/GenerateOverlapMesh.cpp, src/OverlapMesh.cpp]
+  reference_answer: GenerateOverlapMesh reads meshes a and b and builds the overlap mesh with the selected method.
+
+- id: tr-moab-online
+  category: tempestremap
+  question: How does MOAB use TempestRemap to build remapping weights online?
+  expect_paths: [src/Remapping/TempestOnlineMap.cpp, src/moab/Remapping/TempestOnlineMap.hpp, src/Remapping/TempestRemapper.cpp, src/moab/Remapping/TempestRemapper.hpp]
+  reference_answer: TempestRemapper converts MOAB meshes to Tempest meshes and TempestOnlineMap generates the weights in parallel.
+
+# --- Examples ----------------------------------------------------------------
+- id: ex-hello
+  category: examples
+  question: Is there a minimal example that creates a MOAB instance and loads a mesh?
+  expect_paths: [examples/basic/HelloMOAB.cpp, examples/beginner/mbex1.cpp]
+  reference_answer: examples/basic/HelloMOAB.cpp loads a mesh and lists its entities.
