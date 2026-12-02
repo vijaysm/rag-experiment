@@ -187,10 +187,8 @@ model to answer from them; `kb eval --answers FILE` scores such answers. The
 agents, the RAG path and `build_paper_corpus.py --qa` all use the model the
 settings below select, so one configuration covers every command.
 
-**On ALCF machines** use the ALCF inference service (Gemma 4, gpt-oss, Llama,
-...; no GPU job needed): `export ALCF_AI_TOKEN=<your token>`, then
-`source scripts/alcf_env.sh`. See [docs/ALCF_INFERENCE.md](docs/ALCF_INFERENCE.md)
-for the token, models, the proxy compute nodes need, and batch jobs.
+On ALCF machines the simplest choice is the ALCF inference service; see
+[Using the ALCF inference service](#using-the-alcf-inference-service) below.
 
 | Setting | Meaning |
 | --- | --- |
@@ -228,6 +226,61 @@ Limits:
   (`google/gemma-4-31B-it`, judge `meta-llama/Llama-3.3-70B-Instruct`) on a test
   index. The Anthropic and OpenAI backends have not had a live run (no key or
   credits as of 2026-11-12); they are tested against fake SDK clients only.
+
+## Using the ALCF inference service
+
+ALCF hosts open-weight models (Gemma 4, gpt-oss, Llama 3.3, Mistral, ...)
+behind an OpenAI-compatible API. On Sophia or Polaris every command here that
+calls a model can use it, with no GPU job and no model download: the agents
+(`kb ask`, `kb eval-answers`), the retrieve-then-answer path (`kb ask --mode
+rag`, `kb eval --answers`), the judge, embeddings, and paper Q&A generation.
+Details (models, other clusters, fine-tuning workflow): [docs/ALCF_INFERENCE.md](docs/ALCF_INFERENCE.md).
+
+**1. Get a token (yours; never commit it).** It is personal and expires after
+about 48 hours:
+
+```bash
+wget https://raw.githubusercontent.com/argonne-lcf/inference-endpoints/refs/heads/main/inference_auth_token.py
+python inference_auth_token.py authenticate                  # once; Globus login
+export ALCF_AI_TOKEN=$(python inference_auth_token.py get_access_token)
+```
+
+**2. Select the service** in the shell (login node or inside a job):
+
+```bash
+source scripts/alcf_env.sh                         # google/gemma-4-31B-it, judge Llama-3.3-70B
+source scripts/alcf_env.sh openai/gpt-oss-120b     # any model the service lists
+```
+
+It sets `KB_LLM_PROVIDER=alcf`, the Sophia endpoint and model, the judge
+(`KB_JUDGE_*`, and `JUDGE_*` for the fine-tuning bundle), `KB_ACL_GROUPS=public`,
+and inside a PBS job the proxy that compute nodes need
+(`https_proxy=http://proxy.alcf.anl.gov:3128`; without it requests time out).
+It stops with a message when `ALCF_AI_TOKEN` is not set.
+
+**3. Run anything:**
+
+```bash
+kb ask "How does the MOAB driver apply projection weights?"         # agents with tools
+kb ask "What does mbsize report?" --mode rag                        # retrieve, then answer
+kb ask "What does mbsize report?" --provider alcf --model openai/gpt-oss-120b   # without the script
+kb eval --answers eval/e3sm_seed.yaml --out answers.jsonl           # RAG answer eval
+kb eval-answers eval/moab_seed.yaml --mode single --limit 5         # agents + judge
+KB_EMBED_URL=alcf KB_EMBED_MODEL=google/embeddinggemma-300m kb ingest --embed
+```
+
+**4. In a batch job** pass the token from your shell; `-v NAME` without a value
+copies the variable, so the token never appears on a command line or in a file:
+
+```bash
+qsub -v ALCF_AI_TOKEN scripts/eval_alcf.pbs                              # default model
+qsub -v ALCF_AI_TOKEN,MODEL=google/gemma-4-E4B-it scripts/eval_alcf.pbs  # small-Gemma baseline
+```
+
+A missing or expired token makes every call fail with a message naming
+`ALCF_AI_TOKEN`. Only `public` passages are sent unless you widen
+`KB_ACL_GROUPS`. The service answers questions; it does not provide model
+weights, so training a LoRA (`finetune/`) still needs the base model on disk.
 
 ## Fine-tuning data
 
