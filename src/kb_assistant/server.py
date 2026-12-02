@@ -8,11 +8,16 @@ or over HTTP on a GPU/login node:
 Environment:
     KB_ACL_GROUPS   comma list of groups this server may return (default: public)
     KB_EMBED_MODEL / KB_EMBED_URL   enable hybrid search (see embeddings.py)
+    KB_RERANK_MODEL cross-encoder model for reranking (optional)
+    KB_QUERY_LOG    path to JSONL query log for harvesting eval data
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import os
+import time
 from pathlib import Path
 
 try:  # mcp >= 2
@@ -24,6 +29,8 @@ from .config import DomainConfig
 from .embeddings import embedder_from_env
 from .ingest.git_repo import blob_url, repo_revision
 from .store import Store
+
+log = logging.getLogger(__name__)
 
 MAX_READ_LINES = 400
 SNIPPET_CHARS = 1500
@@ -37,12 +44,29 @@ compsets, grids, machines and namelist variables (E3SM); command-line options
 of MOAB tools such as mbtempest, and iMOAB API functions (MOAB). Use
 `read_file` to open more of a file a result points to.
 
+Routing hint: if the question contains an E3SM identifier (e.g. ne30pg2_r05_IcoswISC30E3r5,
+WCYCL1850, pm-cpu) or a tool flag (--order) or an API name (iMOAB_LoadMesh), call
+the relevant lookup_* tool first, then search for supporting prose.
+
 Citation rules: every result carries `cite` (a readable reference) and `url`
 (a permalink at the indexed commit, or a DOI). Every factual statement in your
 answer must be backed by a result you retrieved, cited inline as [n] with a
 numbered source list of `cite` + `url` at the end. Do not cite anything you did
 not retrieve. If nothing retrieved supports an answer, say so. Results carry the
 version they were indexed from; mention it when versions may differ."""
+
+
+def _log_query(query: str, hits: list, latency_ms: int) -> None:
+    qlog = os.environ.get("KB_QUERY_LOG")
+    if not qlog:
+        return
+    try:
+        rec = {"ts": time.time(), "q": query, "n_hits": len(hits), "latency_ms": latency_ms,
+               "top_paths": [h.chunk.path for h in hits[:3]]}
+        with open(qlog, "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+    except Exception:
+        pass
 
 
 def build_server(db_path: str | Path, domains: list[DomainConfig]):
@@ -61,19 +85,26 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
             "cite": c.cite, "domain": c.domain,
             **({"repo": c.meta["repo"], "commit": c.meta["commit"]} if c.meta.get("commit") else {}),
             "text": c.text[:SNIPPET_CHARS] + ("…" if len(c.text) > SNIPPET_CHARS else ""),
+            "score": round(h.score, 4),
         }
 
     @mcp.tool()
     def search(query: str, k: int = 8, kind: str | None = None, source: str | None = None,
-               domain: str | None = None) -> list[dict]:
+               domain: str | None = None, rerank: bool | None = None) -> list[dict]:
         """Hybrid keyword + semantic search over docs, code, configs and papers.
 
         kind: optional filter, one of doc | code | config | fact | paper | wiki.
         source: optional source name, e.g. "E3SM", "CIME", "MOAB", "e3sm-papers" or "e3sm-confluence".
         domain: optional domain, "e3sm" or "moab".
+        rerank: if true, apply cross-encoder reranking when KB_RERANK_MODEL is set.
         """
+        t0 = time.time()
+        # Auto-routing: if query looks like an identifier, boost facts lane already in store.search
+        # but also log for evaluation
         hits = store.search(query, k=min(max(k, 1), 25), embedder=embedder, domain=domain,
-                            source=source, kind=kind, acl_groups=acl)
+                            source=source, kind=kind, acl_groups=acl, rerank=rerank)
+        latency = int((time.time() - t0) * 1000)
+        _log_query(query, hits, latency)
         return [_hit(i, h) for i, h in enumerate(hits, 1)]
 
     @mcp.tool()
@@ -129,7 +160,12 @@ def build_server(db_path: str | Path, domains: list[DomainConfig]):
         if root is None:
             return {"error": f"unknown source {source!r}; known: {sorted(roots)}"}
         target = (root / path).resolve()
-        if root not in target.parents or not target.is_file():
+        # Path traversal guard: must be inside root and be a file
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return {"error": f"{path} is not inside {source} (path traversal blocked)"}
+        if not target.is_file():
             return {"error": f"{path} is not a file inside {source}"}
         lines = target.read_text(errors="replace").splitlines()
         start = max(1, start_line)

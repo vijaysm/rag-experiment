@@ -52,6 +52,62 @@ sources:
       - "**/*.g"
     max_file_kb: 600
 
+  # MOAB Doxygen documentation - crawled and versioned daily
+  # Covers User's Guide, Tools (mbconvert, mbtempest, etc.), iMOAB, metadata conventions
+  - name: moab-docs
+    type: docs_site
+    url: https://web.cels.anl.gov/projects/sigma/docs/moab/index.html
+    local_path: data/cache/moab-docs
+    acl_group: public
+    max_pages: 150
+    max_depth: 3
+    allow_paths:
+      - https://web.cels.anl.gov/projects/sigma/docs/moab/
+    exclude:
+      - "*/search/*"
+      - "*.js"
+      - "*.css"
+      - "*.png"
+      - "*.jpg"
+      - "*.svg"
+      - "*.ico"
+    # politeness
+    delay: 0.3
+
+  # SIGMA parent project - context for MOAB, MeshKit, CGM
+  - name: sigma-site
+    type: docs_site
+    url: https://sigma.mcs.anl.gov/
+    local_path: data/cache/sigma-site
+    acl_group: public
+    max_pages: 80
+    max_depth: 2
+    allow_paths:
+      - https://sigma.mcs.anl.gov/
+    exclude:
+      - "*wp-json*"
+      - "*wp-login*"
+      - "*feed*"
+      - "*comments*"
+      - "*category*"
+      - "*tag*"
+      - "*author*"
+      - "*/page/*"
+      - "*page_id*"
+      - "*replytocom*"
+      - "*?s=*"
+      - "*oembed*"
+      - "*xmlrpc*"
+      - "*.js"
+      - "*.css"
+      - "*.png"
+      - "*.jpg"
+      - "*.jpeg"
+      - "*.svg"
+      - "*.ico"
+      - "*.woff*"
+    delay: 0.4
+
   - name: moab-papers
     type: publications
     local_path: data/publications/moab.jsonl

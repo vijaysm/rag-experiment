@@ -1,0 +1,24 @@
+#!/bin/bash
+#PBS -N e3sm-rag-serve-rerank
+#PBS -q single-node
+#PBS -l select=1:ngpus=1:ncpus=16:mem=64gb
+#PBS -l walltime=12:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/logs/serve_rerank.o
+#PBS -e /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/logs/serve_rerank.e
+#PBS -V
+
+set -e
+cd /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
+
+export KB_EMBED_MODEL=BAAI/bge-m3
+export KB_RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2
+export KB_QUERY_LOG=logs/query.jsonl
+export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache
+
+echo "Starting MCP server with reranker at $(date)"
+echo "Model: $KB_RERANK_MODEL"
+python -m kb_assistant.cli --domain config/domains/e3sm.yaml --domain config/domains/moab.yaml serve --transport streamable-http --host 0.0.0.0 --port 8765

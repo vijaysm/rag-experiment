@@ -85,6 +85,30 @@ sources:
       - "**/Makefile"
     max_file_kb: 400
 
+  # E3SM public Confluence - Documentation space (DOC)
+  # https://e3sm.atlassian.net/wiki/spaces/DOC/overview
+  - name: e3sm-docs
+    type: confluence_crawl
+    url: https://e3sm.atlassian.net/wiki
+    local_path: data/cache/e3sm-docs
+    acl_group: public
+    spaces: ["DOC"]
+    max_pages: 800
+    # Legacy feature-tracking pages (W1.. etc + Phase checklists) are noisy; exclude via regex
+    exclude_title_re: "^W\\d+[\\s\\-_:]|Performance Phase 1$|Verification Phase 1$|Validation Phase 1$|Checklist for the Code Review"
+    # Auth optional for public spaces; set CONFLUENCE_TOKEN for private
+    # delay: 0.25  # politeness (default)
+
+  # E3SM public Confluence - Tutorials (ET)
+  # https://e3sm.atlassian.net/wiki/spaces/ET/overview
+  - name: e3sm-tutorials
+    type: confluence_crawl
+    url: https://e3sm.atlassian.net/wiki
+    local_path: data/cache/e3sm-tutorials
+    acl_group: public
+    spaces: ["ET"]
+    max_pages: 300
+
   # Publications catalog built from a curated, license-checked reference list
   # (`kb papers seed`), OpenAlex search (`kb papers fetch`) and BibTeX
   # (`kb papers import-bib --bib scholar.bib`, e.g. a Google Scholar export).

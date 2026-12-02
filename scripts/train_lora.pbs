@@ -1,0 +1,26 @@
+#!/bin/bash
+#PBS -N e3sm-rag-train
+#PBS -q by-gpu
+#PBS -l select=1:system=sophia:ngpus=4:ncpus=128:mem=480gb
+#PBS -l walltime=06:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/logs/train.o
+#PBS -e /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/logs/train.e
+#PBS -V
+
+set -e
+cd /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
+
+export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache
+mkdir -p data/sft logs
+
+echo "Building SFT dataset (hard negatives) at $(date)"
+python finetune/build_sft_dataset.py --hard-negatives --distractors 3 --p-no-gold 0.1
+
+echo "Training LoRA Gemma-3-1B at $(date)"
+python finetune/train_lora.py --model google/gemma-3-1b-it --epochs 2 --rank 16 --alpha 32 --lr 2e-4 --batch 4 --max-length 4096 --dtype bfloat16
+
+echo "Training done at $(date)"

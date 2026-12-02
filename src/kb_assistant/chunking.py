@@ -83,15 +83,23 @@ def _window(start: int, end: int, title: str, lines: list[str] | None = None) ->
 
 
 _MD_HEADING = re.compile(r"^(#{1,4})\s+(.*\S)\s*$")
+_FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
 
 def split_markdown(lines: list[str], doc_title: str) -> list[Span]:
     """One span per heading section, carrying the heading path as its title."""
     heads: list[tuple[int, int, str]] = []  # (line_no, level, text)
     in_fence = False
+    fence_char = ""
     for i, line in enumerate(lines, 1):
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
+        m_fence = _FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker
+            elif marker == fence_char:
+                in_fence = False
         m = None if in_fence else _MD_HEADING.match(line)
         if m:
             heads.append((i, len(m.group(1)), m.group(2)))
@@ -144,13 +152,14 @@ def split_rst(lines: list[str], doc_title: str) -> list[Span]:
 
 
 # Fortran program units and C++/Python top-level definitions.
+# Extended to cover interface, type, submodule, etc.
 _FORTRAN_UNIT = re.compile(
-    r"^\s*(?:(?:pure|elemental|recursive|impure|module)\s+)*"
-    r"(?:(?:integer|real|logical|character|type\s*\([^)]*\)|double\s+precision)[^!]*?\s+)?"
-    r"(subroutine|function|module|program)\s+(\w+)",
+    r"^\s*(?:(?:pure|elemental|recursive|impure|module|non_overridable|generic)\s+)*"
+    r"(?:(?:integer|real|logical|character|type\s*\([^)]*\)|double\s+precision|class\s*\([^)]*\))[^!]*?\s+)?"
+    r"(subroutine|function|module|program|interface|type|submodule)\s+(\w+)",
     re.IGNORECASE,
 )
-_FORTRAN_NOT_UNIT = re.compile(r"^\s*(end\b|module\s+procedure\b)", re.IGNORECASE)
+_FORTRAN_NOT_UNIT = re.compile(r"^\s*(end\s+(interface|type|submodule)\b|module\s+procedure\b)", re.IGNORECASE)
 _PY_DEF = re.compile(r"^(?:async\s+)?(def|class)\s+(\w+)")
 _CPP_DEF = re.compile(r"^[A-Za-z_][\w:<>,\s\*&]*?\b(\w+)\s*\([^;]*\)\s*(?:const)?\s*\{?\s*$")
 
@@ -164,7 +173,11 @@ def split_code(lines: list[str], lang: str, file_title: str) -> list[Span]:
                 continue
             m = _FORTRAN_UNIT.match(line)
             if m:
-                starts.append((i, f"{m.group(1).lower()} {m.group(2)}"))
+                kind = m.group(1).lower()
+                # Skip ambiguous "type(" declarations that aren't definitions
+                if kind == "type" and "(" in line and "type(" in line.lower().split(kind, 1)[0]:
+                    continue
+                starts.append((i, f"{kind} {m.group(2)}"))
         elif lang == "python":
             m = _PY_DEF.match(line)
             if m:
@@ -186,11 +199,11 @@ def split_code(lines: list[str], lang: str, file_title: str) -> list[Span]:
 
 def language_of(path: str) -> str:
     p = path.lower()
-    if p.endswith((".f90", ".f", ".f95", ".f03", ".f08")):
+    if p.endswith((".f90", ".f", ".f95", ".f03", ".f08", ".ftn")):
         return "fortran"
     if p.endswith((".py", ".pyx")):
         return "python"
-    if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx", ".c", ".hxx", ".cu")):
+    if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx", ".c", ".hxx", ".cu", ".hh")):
         return "cpp"
     if p.endswith(".md"):
         return "markdown"
@@ -213,3 +226,10 @@ def split_file(lines: list[str], path: str, title: str) -> tuple[str, list[Span]
     if lang == "xml":
         return "config", _window(1, len(lines), title, lines)
     return "code", _window(1, len(lines), title, lines)
+def enrich_text(path: str, title: str, body: str) -> str:
+    """Prepend file path context to chunk body for better retrieval.
+    Keeps body intact for citation but adds breadcrumb for embedders."""
+    # Only for non-fact kinds where title alone is ambiguous
+    if title and title != path:
+        return f"File: {path} | Section: {title}\n{body}"
+    return body

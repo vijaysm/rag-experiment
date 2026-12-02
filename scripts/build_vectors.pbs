@@ -1,0 +1,37 @@
+#!/bin/bash
+#PBS -N e3sm-rag-embed
+#PBS -q single-gpu
+#PBS -l select=1:ngpus=1:ncpus=16:mem=64gb
+#PBS -l walltime=04:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/logs/embed.o
+#PBS -e /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/logs/embed.e
+#PBS -V
+
+set -e
+cd /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG
+mkdir -p logs
+
+# Load conda
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
+
+# Verify model cache
+export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache
+mkdir -p $HF_HOME
+export KB_EMBED_MODEL=BAAI/bge-m3
+# Optional: use vLLM remote if available, else local sentence-transformers
+# export KB_EMBED_URL=http://localhost:8001/v1
+export PYTHONUNBUFFERED=1
+
+echo "Starting embedding at $(date)"
+echo "DB stats before:"
+python -m kb_assistant.cli stats
+
+# Build vectors for all chunks
+python -m kb_assistant.cli -v ingest --embed 2>&1 | tee logs/embed.log
+
+echo "DB stats after:"
+python -m kb_assistant.cli stats
+echo "Embedding done at $(date)"

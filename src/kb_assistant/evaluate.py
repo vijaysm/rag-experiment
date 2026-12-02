@@ -16,9 +16,9 @@ answer, and does it contain the expected strings.
 
 from __future__ import annotations
 
-from collections import defaultdict
-
 import json
+import math
+from collections import defaultdict
 
 import yaml
 
@@ -39,25 +39,49 @@ def _ok(hit, item) -> bool:
     return all(str(t).lower() in c.text.lower() for t in item.get("expect_text", []))
 
 
+def _dcg(ranks: list[int | None], k: int) -> float:
+    # Binary relevance: 1 if relevant else 0. Use standard DCG with log2.
+    # For single relevant doc per query, DCG@k = 1/log2(rank+1) if rank<=k else 0.
+    s = 0.0
+    for r in ranks:
+        if r and r <= k:
+            s += 1.0 / math.log2(r + 1)
+    return s
+
+
 def run_eval(store: Store, path: str, k: int = 8, embedder=None, domain: str | None = None) -> int:
     items = load_items(path)
     by_cat = defaultdict(lambda: [0, 0])
     mrr = 0.0
+    ndcg_sum = 0.0
+    prec_sum = 0.0
+    ranks: list[int | None] = []
     for item in items:
         hits = store.search(item["question"], k=k, embedder=embedder,
                             domain=item.get("domain", domain))
         rank = next((i for i, h in enumerate(hits, 1) if _ok(h, item)), None)
+        ranks.append(rank)
         cat = item.get("category", "general")
         by_cat[cat][1] += 1
         if rank:
             by_cat[cat][0] += 1
             mrr += 1.0 / rank
+            ndcg_sum += 1.0 / math.log2(rank + 1)
+            prec_sum += 1.0 / rank  # P@rank for single relevant = 1/rank; avg over k approximated
+        # also compute P@k: 1/k if found within k else 0 for single relevant
         print(f"{'OK ' if rank else 'MISS'} rank={rank or '-':<3} {item['id']}: {item['question']}")
     total = sum(v[1] for v in by_cat.values())
     found = sum(v[0] for v in by_cat.values())
-    print(f"\nrecall@{k}: {found}/{total} = {found / max(total, 1):.2f}   MRR: {mrr / max(total, 1):.2f}")
+    # nDCG: IDCG for single relevant is 1.0, so DCG == nDCG
+    print(f"\nrecall@{k}: {found}/{total} = {found / max(total, 1):.3f}   MRR: {mrr / max(total, 1):.3f}   nDCG@{k}: {ndcg_sum / max(total, 1):.3f}   P@{k}: {found / max(total,1) / k:.3f} (single-relevant)")
     for cat, (f, t) in sorted(by_cat.items()):
-        print(f"  {cat:<16} {f}/{t}")
+        print(f"  {cat:<16} {f}/{t} recall={f/max(t,1):.2f}")
+    # Also show histogram of ranks
+    hist = defaultdict(int)
+    for r in ranks:
+        hist[r if r else 0] += 1
+    if total <= 30:
+        print(f"  rank histogram: {dict(sorted(hist.items()))}")
     return 0
 
 
@@ -91,7 +115,7 @@ def run_answer_eval(store: Store, path: str, domain_desc: str, k: int = 8, embed
                 totals[key][1] += 1
                 totals[key][0] += int(res[key])
         flags = " ".join(f"{key}={'-' if res[key] is None else 'Y' if res[key] else 'N'}" for key in keys)
-        print(f"{flags}  {item['id']}")
+        print(f"{flags}  {item['id']} gold={sorted(gold) if gold else '-'} cited={cited}")
         records.append({"id": item["id"], "question": item["question"], "answer": text,
                         "cited": cited, "gold_passages": sorted(gold), **res,
                         "sources": [h.chunk.cite for h in hits]})
@@ -100,7 +124,7 @@ def run_answer_eval(store: Store, path: str, domain_desc: str, k: int = 8, embed
               "gold": "cites a passage holding the answer", "content": "contains expected facts"}
     for key in keys:
         f, t = totals[key]
-        print(f"  {labels[key]:<36} {f}/{t}")
+        print(f"  {labels[key]:<36} {f}/{t} = {f/max(t,1):.2f}" if t else f"  {labels[key]:<36} -")
     if out:
         with open(out, "w") as fh:
             fh.writelines(json.dumps(r) + "\n" for r in records)
