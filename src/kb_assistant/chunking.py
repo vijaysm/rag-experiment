@@ -36,16 +36,18 @@ class Span:
     title: str
     start: int  # 1-based inclusive
     end: int  # 1-based inclusive
+    meta: dict = field(default_factory=dict)  # copied into Chunk.meta
 
 
-def _window(start: int, end: int, title: str) -> list[Span]:
+def _window(start: int, end: int, title: str, meta: dict | None = None) -> list[Span]:
     """Break [start, end] into MAX_LINES windows with OVERLAP."""
+    meta = meta or {}
     if end - start + 1 <= MAX_LINES:
-        return [Span(title, start, end)]
+        return [Span(title, start, end, dict(meta))]
     spans, s, part = [], start, 1
     while s <= end:
         e = min(s + MAX_LINES - 1, end)
-        spans.append(Span(f"{title} (part {part})", s, e))
+        spans.append(Span(f"{title} (part {part})", s, e, dict(meta)))
         if e == end:
             break
         s, part = e - OVERLAP + 1, part + 1
@@ -78,6 +80,40 @@ def split_markdown(lines: list[str], doc_title: str) -> list[Span]:
             continue
         path = " > ".join(t for _, t in stack)
         spans.extend(_window(ln, end, path))
+    return spans
+
+
+_DOX_HEADING = re.compile(r"^[\s/*!]*[\\@](page|section|subsection|subsubsection)\s+(\S+)[ \t]*(.*?)\s*$")
+_DOX_PAGE = re.compile(r"[\\@]page\s")
+_DOX_LEVEL = {"page": 0, "section": 1, "subsection": 2, "subsubsection": 3}
+
+
+def split_doxygen_guide(text: str) -> list[Span]:
+    """One span per \\page, \\section, \\subsection and \\subsubsection of a Doxygen guide file.
+
+    Each span's meta holds the page id and the heading's anchor ("" for the page itself),
+    which together locate the section in the published documentation.
+    """
+    lines = text.splitlines()
+    heads: list[tuple[int, int, str, str]] = []  # (line_no, level, id, title)
+    for i, line in enumerate(lines, 1):
+        m = _DOX_HEADING.match(line)
+        if m:
+            heads.append((i, _DOX_LEVEL[m.group(1)], m.group(2), m.group(3) or m.group(2)))
+    spans: list[Span] = []
+    if heads and heads[0][0] > 1:
+        spans.extend(_window(1, heads[0][0] - 1, "(preamble)"))
+    stack: list[tuple[int, str]] = []
+    page = ""
+    for idx, (ln, level, ident, title) in enumerate(heads):
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        stack.append((level, title))
+        if level == 0:
+            page = ident
+        end = heads[idx + 1][0] - 1 if idx + 1 < len(heads) else len(lines)
+        meta = {"page": page, "anchor": "" if level == 0 else ident}
+        spans.extend(_window(ln, end, " > ".join(t for _, t in stack), meta))
     return spans
 
 
@@ -128,8 +164,10 @@ def language_of(path: str) -> str:
         return "fortran"
     if p.endswith(".py"):
         return "python"
-    if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx")):
+    if p.endswith((".cpp", ".hpp", ".cc", ".h", ".cxx", ".c")):
         return "cpp"
+    if p.endswith(".dox"):
+        return "doxygen"
     if p.endswith(".md"):
         return "markdown"
     if p.endswith(".xml"):
@@ -140,6 +178,8 @@ def language_of(path: str) -> str:
 def split_file(lines: list[str], path: str, title: str) -> tuple[str, list[Span]]:
     """Return (kind, spans) for a repository file."""
     lang = language_of(path)
+    if (lang == "doxygen" or path.lower().endswith(".h")) and any(_DOX_PAGE.search(line) for line in lines):
+        return "doc", split_doxygen_guide("\n".join(lines))
     if lang == "markdown":
         return "doc", split_markdown(lines, title)
     if lang in ("fortran", "python", "cpp"):

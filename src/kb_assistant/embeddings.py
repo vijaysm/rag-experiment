@@ -3,7 +3,7 @@
 Backends, chosen by environment variables:
   KB_EMBED_MODEL=BAAI/bge-m3            local sentence-transformers model
   KB_EMBED_URL=http://gpu-node:8001/v1  OpenAI-compatible /embeddings endpoint
-                                        (e.g. `vllm serve BAAI/bge-m3 --task embed`)
+                                        (any server implementing that API)
 """
 
 from __future__ import annotations

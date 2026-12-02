@@ -1,0 +1,97 @@
+# MOAB knowledge base: MOAB and iMOAB, the MOAB and TempestRemap tools, MCT, and the
+# E3SM coupler drivers (driver-moab next to driver-mct). General E3SM content is out of
+# scope; see https://github.com/E3SM-Project/e3sm-ai-platform for that.
+#
+# Sources are pinned so every permalink and fact is reproducible:
+#   kb fetch && kb fetch-apidocs && kb ingest
+name: moab
+description: >
+  MOAB mesh database, the iMOAB coupling interface, MOAB and TempestRemap command line
+  tools, the MCT coupling toolkit, and the E3SM MOAB and MCT coupler drivers.
+
+sources:
+  - name: moab
+    type: git_repo
+    local_path: data/sources/moab
+    url: https://bitbucket.org/fathomteam/moab
+    web_url: "{url}/src/{sha}/{path}#lines-{start}:{end}"
+    rev: b43f3e3f731c3df5d16bd9aa1f2c418ede1a8d60
+    include:
+      - "doc/details/*.h"
+      - "*.md"
+      - "tools/**"
+      - "src/**"
+      - "examples/**"
+      - "pymoab/**"
+      - "test/parallel/imoab_*"
+      - "test/**/*imoab*"
+      - "test/**/*[Rr]emap*"
+      - "test/**/*coupler*"
+    exclude:
+      - "*.h5m"
+      - "*.g"
+      - "*.exo"
+      - "*.nc"
+      - "*.vtk"
+      - "*.cub"
+      - "*.gz"
+      - "*.png"
+      - "*.jpg"
+      - "*.pdf"
+      - "*.stl"
+      - "*.msh"
+      - "**/Makefile.in"
+
+  - name: tempestremap
+    type: git_repo
+    local_path: data/sources/tempestremap
+    url: https://github.com/ClimateGlobalChange/tempestremap
+    rev: f2fa1680cd87c00f85433e014718b6c3ea8d884e
+    include: ["src/**", "README.md", "test/**"]
+    exclude: ["*.g", "*.nc"]
+
+  - name: mct
+    type: git_repo
+    local_path: data/sources/mct
+    url: https://github.com/MCSclimate/MCT
+    rev: 833cba58e3a7e4b0e180436ae2bc96c7201a0291
+    include: ["mct/**", "mpeu/**", "doc/**", "README*"]
+    exclude: ["*.pdf", "*.ps", "*.eps"]
+
+  - name: e3sm
+    type: git_repo
+    local_path: data/sources/e3sm
+    url: https://github.com/E3SM-Project/E3SM
+    rev: 5cfd7f65a562104875184721ebf34f4268c7658b
+    sparse: [driver-moab, driver-mct, components, share]
+    include: ["driver-moab/**", "driver-mct/**"]
+    # Component and share code is indexed only where it talks to iMOAB.
+    contains:
+      - paths: ["components/**/*.F90", "components/**/*.cpp", "components/**/*.hpp", "share/**/*.F90"]
+        pattern: "imoab"
+
+  - name: manuscripts
+    type: local_docs
+    local_path: data/manuscripts
+
+# Published Doxygen pages; `kb fetch-apidocs` caches their search index, which is the
+# only source of doc_url links (none are synthesised).
+apidocs:
+  base_url: https://web.cels.anl.gov/projects/sigma/docs/moab/
+  cache_dir: data/apidocs/moab
+  source: moab
+
+structured:
+  - extractor: imoab_api
+    source: moab
+  - extractor: imoab_calls
+    sources: [moab, e3sm]
+  - extractor: moab_tools
+    source: moab
+    makefile: [tools/Makefile.am, tools/geometry/Makefile.am, tools/mcnpmit/Makefile.am]
+  - extractor: tempest_cli
+    source: tempestremap
+  - extractor: driver_pairs
+    source: e3sm
+  - extractor: apidocs
+    source: moab
