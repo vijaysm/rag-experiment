@@ -9,6 +9,13 @@ Fine-tuning and retrieval do different jobs, so use both:
   time, so answers track new E3SM releases without retraining and can cite their
   sources.
 
+On ALCF Sophia, follow [docs/FINETUNE_SOPHIA.md](../docs/FINETUNE_SOPHIA.md):
+Gemma 4 E4B (`google/gemma-4-E4B-it`) LoRA with the fine-tuning bundle, evaluated
+against its base with `serve_hf.py` and judged on the ALCF inference service.
+`train_lora.py` puts LoRA on the language model only (`LORA_TARGETS`), so
+multimodal checkpoints (Gemma 3, Gemma 4) train without touching their vision or
+audio towers, and uses gradient checkpointing.
+
 ## Recommended recipe
 
 1. **Start without fine-tuning.** Serve the base instruction-tuned model with
@@ -47,7 +54,8 @@ Fine-tuning and retrieval do different jobs, so use both:
    (correctness and citation accuracy against reference answers) for the model.
    Compare base and fine-tuned on the same retrieved contexts.
 5. **Serve** the merged model or the LoRA adapter with vLLM
-   (`--enable-lora`), and point `KB_LLM_URL` at it (`kb ask --mode rag`,
+   (`--enable-lora`), or for evals without vLLM with `serve_hf.py`
+   (`python finetune/serve_hf.py --model work/merged --name ft`), and point `KB_LLM_URL` at it (`kb ask --mode rag`,
    `kb eval --answers`).
 
 ## Tool-calling data for the MOAB agent

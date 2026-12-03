@@ -442,6 +442,12 @@ continued-pretraining text, generated RAFT Q&A, and held-out paper eval question
 `kb sft-data` (see "Fine-tuning data" above) writes tool-calling examples for the
 MOAB agent.
 
+**On Sophia:** [docs/FINETUNE_SOPHIA.md](docs/FINETUNE_SOPHIA.md) covers the whole run:
+Gemma 4 E4B LoRA training with the fine-tuning bundle (`scripts/sophia_ft/`),
+scoring the fine-tune against its base with a local server
+(`finetune/serve_hf.py`, no vLLM needed), hosted baselines and the judge on the
+ALCF inference service, data handling, and the status of the first run.
+
 `KB_ACL_GROUPS` (default `public`) lists the ACL groups the server, `kb ask` (all modes) and `kb eval --answers` may return.
 
 ## Layout
@@ -472,6 +478,6 @@ src/kb_assistant/
 eval/*_seed.yaml             seed questions per domain (replace with real Slack/GitHub ones)
 finetune/                    RAFT dataset builders, LoRA training, notes
 scripts/                     Sophia PBS jobs; alcf_env.sh selects the ALCF inference service
-docs/                        TESTING.md (laptop to cluster), ALCF_INFERENCE.md, GPU_ACCESS.md
+docs/                        TESTING.md (laptop to cluster), ALCF_INFERENCE.md, FINETUNE_SOPHIA.md, GPU_ACCESS.md
 tests/                       python -m unittest discover tests
 ```

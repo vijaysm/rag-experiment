@@ -1,0 +1,73 @@
+#!/bin/bash
+# Score the fine-tune against its untuned base on the teacher held-out questions, on one GPU:
+# each model is served locally (finetune/serve_hf.py, no vLLM), answers from the same retrieved
+# passages (kb eval --answers, public passages only), and is then graded by the ALCF judge.
+#   qsub -W depend=afterok:<train job> eval_ft.pbs           # after sophia_ft.pbs
+#   qsub -v ALCF_AI_TOKEN eval_ft.pbs                        # judge with a token from your shell
+#   qsub -v MODELS="base=google/gemma-4-E4B-it",QUESTIONS=work/q2.yaml eval_ft.pbs   # quick test
+# Without a token (and without ~/inference_auth_token.py) the answers are kept and the judge
+# commands are printed at the end; run them later with ALCF_AI_TOKEN set.
+#PBS -N ft-eval
+#PBS -q by-gpu
+#PBS -l select=1:system=sophia:ngpus=1
+#PBS -l walltime=03:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -j oe
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19/work/eval_ft.log
+
+set -euo pipefail
+BUNDLE=/lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19
+KB_REPO=${KB_REPO:-/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate}
+KB_DB=${KB_DB:-$KB_REPO/data/kb.sqlite}
+WORK=$BUNDLE/work
+MODELS=${MODELS:-"base=google/gemma-4-E4B-it ft=$WORK/merged"}
+QUESTIONS=${QUESTIONS:-$BUNDLE/repo/eval/teacher_heldout.yaml}
+[[ $QUESTIONS == /* ]] || QUESTIONS=$BUNDLE/$QUESTIONS
+PORT=${PORT:-8000}
+
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
+cd "$KB_REPO"
+export PYTHONPATH="$KB_REPO/src" PYTHONUNBUFFERED=1
+export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache HF_HUB_OFFLINE=1
+export KB_EMBED_MODEL=BAAI/bge-m3       # the index's vectors (same retrieval as the baselines)
+export KB_ACL_GROUPS=public no_proxy=localhost,127.0.0.1
+nvidia-smi --query-gpu=name,memory.total --format=csv
+
+server=""
+trap '[[ -n $server ]] && kill $server 2>/dev/null || true' EXIT
+answered=()
+for spec in $MODELS; do
+    tag=${spec%%=*}; model=${spec#*=}
+    echo "=== $tag: $model $(date)"
+    python finetune/serve_hf.py --model "$model" --name "$tag" --port "$PORT" > "$WORK/serve-$tag.log" 2>&1 &
+    server=$!
+    for _ in $(seq 1 180); do
+        curl -sf "http://localhost:$PORT/health" >/dev/null && break
+        kill -0 $server 2>/dev/null || { cat "$WORK/serve-$tag.log"; exit 1; }
+        sleep 5
+    done
+    KB_LLM_PROVIDER=chat KB_LLM_URL="http://localhost:$PORT/v1" KB_LLM_MODEL="$tag" \
+        python -m kb_assistant.cli --db "$KB_DB" eval --answers "$QUESTIONS" \
+        --out "$WORK/answers-local-$tag.jsonl" | tee "$WORK/eval-local-$tag.txt"
+    kill $server; wait $server 2>/dev/null || true; server=""
+    answered+=("$tag")
+done
+
+judge() {
+    for tag in "${answered[@]}"; do
+        python "$BUNDLE/tools/judge_answers.py" "$WORK/answers-local-$tag.jsonl" "$QUESTIONS" \
+            --out "$WORK/judge-local-$tag.jsonl"
+    done
+}
+if source scripts/alcf_env.sh >/dev/null; then
+    echo "=== judge ($JUDGE_MODEL on ALCF) $(date)"
+    judge
+else
+    echo "No ALCF token: answers kept. To judge them later (login node):"
+    for tag in "${answered[@]}"; do
+        echo "  export ALCF_AI_TOKEN=...; source $KB_REPO/scripts/alcf_env.sh; python $BUNDLE/tools/judge_answers.py $WORK/answers-local-$tag.jsonl $QUESTIONS --out $WORK/judge-local-$tag.jsonl"
+    done
+fi
+echo "done $(date)"

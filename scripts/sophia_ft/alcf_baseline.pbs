@@ -1,0 +1,41 @@
+#!/bin/bash
+# Hosted baselines for the fine-tune, on the ALCF inference service: each model answers the
+# teacher held-out questions from retrieved passages (kb eval --answers), then the ALCF judge
+# grades them with tools/judge_answers.py. Compare with work/judge-*.jsonl of the fine-tune.
+#   qsub -v ALCF_AI_TOKEN alcf_baseline.pbs              # token from your shell
+#   qsub alcf_baseline.pbs                               # token from ~/inference_auth_token.py
+#   qsub -v ALCF_AI_TOKEN,MODELS="google/gemma-4-E4B-it" alcf_baseline.pbs
+#PBS -N ft-alcf-baseline
+#PBS -q by-gpu
+#PBS -l select=1:system=sophia:ngpus=1
+#PBS -l walltime=02:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -j oe
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19/work/alcf_baseline.log
+
+set -euo pipefail
+BUNDLE=/lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19
+# Code with the ALCF provider and ACL filtering, and its own (upgraded) copy of the index.
+KB_REPO=${KB_REPO:-/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate}
+KB_DB=${KB_DB:-$KB_REPO/data/kb.sqlite}
+MODELS=${MODELS:-"google/gemma-4-E4B-it google/gemma-3-27b-it"}
+
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
+cd "$KB_REPO"
+export PYTHONPATH="$KB_REPO/src" PYTHONUNBUFFERED=1
+# Same retrieval as the bundle's baseline: the index has bge-m3 vectors (model in the HF cache).
+export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache HF_HUB_OFFLINE=1
+export KB_EMBED_MODEL=BAAI/bge-m3
+
+for model in $MODELS; do
+    source scripts/alcf_env.sh "$model"
+    tag=alcf-$(echo "$model" | tr '/:' '__')
+    echo "=== $model $(date)"
+    python -m kb_assistant.cli --db "$KB_DB" eval --answers "$BUNDLE/repo/eval/teacher_heldout.yaml" \
+        --out "$BUNDLE/work/answers-$tag.jsonl" | tee "$BUNDLE/work/eval-$tag.txt"
+    python "$BUNDLE/tools/judge_answers.py" "$BUNDLE/work/answers-$tag.jsonl" \
+        "$BUNDLE/repo/eval/teacher_heldout.yaml" --out "$BUNDLE/work/judge-$tag.jsonl"
+done
+echo "done $(date)"

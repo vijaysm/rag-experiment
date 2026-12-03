@@ -123,6 +123,9 @@ helps around it:
 * **Judging the fine-tune:** the bundle's `judge` stage reads `JUDGE_*`, which
   `alcf_env.sh` points at the ALCF judge.
 
+The full Sophia fine-tuning run (training, local eval, hosted baselines, judge)
+is in [FINETUNE_SOPHIA.md](FINETUNE_SOPHIA.md).
+
 ## 7. What is sent
 
 Questions, retrieved passages and tool results go to the service. `kb ask`,
