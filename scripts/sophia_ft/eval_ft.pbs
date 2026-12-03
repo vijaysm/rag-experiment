@@ -10,7 +10,7 @@
 #PBS -N ft-eval
 #PBS -q by-gpu
 #PBS -l select=1:system=sophia:ngpus=1
-#PBS -l walltime=03:00:00
+#PBS -l walltime=06:00:00
 #PBS -l filesystems=home:eagle
 #PBS -A MOAB_App
 #PBS -j oe

@@ -68,7 +68,12 @@ def make_handler(generate, name: str, max_new_tokens: int):
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
                 with lock:
-                    self._send(200, chat_response(body, generate, name, max_new_tokens))
+                    t0 = time.time()
+                    resp = chat_response(body, generate, name, max_new_tokens)
+                    u = resp["usage"]
+                    print(f"generated prompt={u['prompt_tokens']} completion={u['completion_tokens']} "
+                          f"finish={resp['choices'][0]['finish_reason']} {time.time() - t0:.1f}s", flush=True)
+                    self._send(200, resp)
             except (ValueError, TypeError, KeyError) as e:
                 self._send(400, {"error": {"message": str(e)}})
 
