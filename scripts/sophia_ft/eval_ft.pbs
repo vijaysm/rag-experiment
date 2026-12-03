@@ -19,7 +19,8 @@
 set -euo pipefail
 BUNDLE=/lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19
 KB_REPO=${KB_REPO:-/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate}
-KB_DB=${KB_DB:-$KB_REPO/data/kb.sqlite}
+# The bundle's index (papers + code; copy of the Mac rag-pr5 kb.sqlite, upgraded) if present.
+KB_DB=${KB_DB:-$(ls $BUNDLE/work/kb-eval.sqlite 2>/dev/null || echo $KB_REPO/data/kb.sqlite)}
 WORK=$BUNDLE/work
 MODELS=${MODELS:-"base=google/gemma-4-E4B-it ft=$WORK/merged"}
 QUESTIONS=${QUESTIONS:-$BUNDLE/repo/eval/teacher_heldout.yaml}
@@ -31,7 +32,12 @@ conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
 cd "$KB_REPO"
 export PYTHONPATH="$KB_REPO/src" PYTHONUNBUFFERED=1
 export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache HF_HUB_OFFLINE=1
-export KB_EMBED_MODEL=BAAI/bge-m3       # the index's vectors (same retrieval as the baselines)
+# Dense vectors only if the index has them (bge-m3); otherwise BM25 + facts, as the bundle baseline ran.
+nvec=$(python -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from vectors').fetchone()[0])" "$KB_DB")
+if [[ $nvec != 0 && -z ${KB_EMBED_MODEL:-} ]]; then
+    export KB_EMBED_MODEL=BAAI/bge-m3
+fi
+echo "index: $KB_DB  embedder: ${KB_EMBED_MODEL:-none (BM25)}"
 export KB_ACL_GROUPS=public no_proxy=localhost,127.0.0.1
 nvidia-smi --query-gpu=name,memory.total --format=csv
 

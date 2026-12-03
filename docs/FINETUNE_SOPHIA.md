@@ -23,7 +23,7 @@ service. Status and numbers of the first run are at the end.
 | Trainer | `finetune/train_lora.py` (the bundle runs its own copy in `repo/`) | LoRA SFT with TRL, loss on the answer only |
 | Local server | `finetune/serve_hf.py` | OpenAI-compatible `/v1/chat/completions` over `transformers`, for scoring a model without vLLM |
 | Code for evals | this branch (`integrate/moab-focus`), checked out at `/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate` | ALCF provider, ACL filtering of passages sent to models |
-| Index for evals | `E3SM-RAG-integrate/data/kb.sqlite` | a copy of `E3SM-RAG/data/kb.sqlite` (81,243 chunks with bge-m3 vectors), upgraded in place by this branch; the original is untouched |
+| Index for evals | bundle `work/kb-eval.sqlite` (mode 600) | a copy of the Mac's `rag-pr5/data/kb.sqlite` (bundle `kb.sqlite`, 86,823 chunks, no vectors), upgraded by this branch. It holds the papers the held-out questions are about (`e3sm-papers`, `moab-papers`, ACL `public`) and internal Confluence (`e3sm-internal`, never sent: `KB_ACL_GROUPS=public`). Both jobs use it when present, else `E3SM-RAG-integrate/data/kb.sqlite` |
 | Conda env | `/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag` | torch + CUDA, transformers 5.22, peft, trl; has the `hf` CLI (`conda-e3sm-rag/bin/hf`, not on `PATH` by default) |
 | Model cache | `HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache` | downloaded on a login node; jobs run with `HF_HUB_OFFLINE=1` |
 
@@ -139,12 +139,27 @@ wrong by its judge; 23 / 7 / 13 by the ALCF Llama-3.3-70B judge,
 `work/judge-baseline.jsonl`). The new runs retrieve public passages only, so
 compare the new runs with each other first.
 
+### Use the bundle's index
+
+The held-out questions are all about six papers (`category: paper`). The Sophia
+index `E3SM-RAG/data/kb.sqlite` has no papers source, so with it the right
+passage is never retrieved and both models answer "the passages do not say"
+(judged WRONG: 1 correct of 43 for the base). Evaluate with the bundle's index:
+copy `rag-pr5/data/kb.sqlite` from the Mac to the bundle folder as `kb.sqlite`
+(`chmod 600`), then `cp kb.sqlite work/kb-eval.sqlite`; the jobs pick it up. With
+it, retrieval finds the expected paper in the top 8 for 38 of 43 questions
+(`kb eval`, BM25, public passages; the bundle baseline: 37 of 41). It has no
+vectors, so the jobs run BM25 + facts and do not load bge-m3. Results from the
+paper-less index are kept in `work/nopapers/`.
+
 ## Data handling
 
 * Training data is the bundle's prepared `train_mix.jsonl`; nothing is trained
-  on the index directly. Do not publish `data/kb.sqlite` or train on it: it
-  holds internal Confluence pages (`e3sm-internal`) and paper text whose
-  licenses do not allow redistribution.
+  on an index directly. Do not publish the bundle's `kb.sqlite` /
+  `work/kb-eval.sqlite` or train on them: they hold internal Confluence pages
+  (`e3sm-internal`) and paper text whose licenses do not allow redistribution.
+  Keep them mode 600 and delete them when done. (The Sophia
+  `E3SM-RAG/data/kb.sqlite` holds neither.)
 * Evals send questions and retrieved passages to the model; with
   `KB_ACL_GROUPS=public` (set by the scripts) internal pages are never sent,
   also not to the ALCF service. The judge sees question, reference and answer.
@@ -161,6 +176,9 @@ compare the new runs with each other first.
 | `Target module Gemma4ClippableLinear ... is not supported` | old `train_lora.py`; use the version with `LORA_TARGETS` |
 | CUDA out of memory in `pilot` | lower `MAX_LENGTH` (p95 is 2316 tokens) or use Gemma 4 E2B |
 | job log empty while running | PBS writes `-o` logs at job end; watch `work/train.log` or `work/serve-*.log` |
+| nearly every answer says the passages lack the information | the index has no papers: use the bundle's index (above) |
+| `python: No module named yaml` when judging | system Python; use `conda-e3sm-rag/bin/python` |
+| eval takes minutes per question | fixed: vector search kept the matrix on disk (now cached in memory); importing sentence-transformers from Lustre also costs ~3 min once |
 | `qsub -I` hangs | interactive jobs need a TTY; use the batch scripts (see `GPU_ACCESS.md`) |
 
 ## Status of the first run (2026-12-02)
@@ -169,7 +187,8 @@ compare the new runs with each other first.
 | --- | --- | --- |
 | `sophia_ft.pbs` pilot+train+merge, Gemma 4 E4B | 210822 | done, exit 0, 2 h 47 min: training 2 h 28 min (606 steps), merge 5 min; `work/lora/` (checkpoints 200/400/600/606), `work/merged/` (15 GB) |
 | `eval_ft.pbs` quick test (base, 2 questions) | 210830 | passed in 7 min: server up, 2 answers written (`work/test-q2/`), judge skipped (no token) |
-| `eval_ft.pbs` base vs fine-tune, `-W depend=afterok:210822` | 210832 | released after training; queued for a GPU. No token passed, so it prints the judge commands |
+| `eval_ft.pbs` base vs fine-tune, Sophia index (no papers) | 210832, 210982, 210984 | 210832 hit the 3 h walltime (vector search took 20-90 s per query, since fixed); the fine-tune half was rerun. Invalid comparison: the index lacks the papers (`work/nopapers/`) |
+| `eval_ft.pbs` base vs fine-tune, bundle index | 211068 | done in 28 min. Cites a passage holding the answer: base 38/39, ft 37/39; cites anything: base 42/43, ft 43/43. Mean answer length 96 (base) vs 50 (ft) tokens. Not judged yet (no token) |
 | `alcf_baseline.pbs` | not submitted | needs `ALCF_AI_TOKEN` from the user |
 
 Training: train loss 0.044 (mean over both epochs; ~0.01-0.03 at the end),

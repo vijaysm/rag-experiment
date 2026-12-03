@@ -16,21 +16,25 @@
 
 set -euo pipefail
 BUNDLE=/lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19
-# Code with the ALCF provider and ACL filtering, and its own (upgraded) copy of the index.
+# Code with the ALCF provider and ACL filtering. Index: the bundle's (papers + code) if present.
 KB_REPO=${KB_REPO:-/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate}
-KB_DB=${KB_DB:-$KB_REPO/data/kb.sqlite}
+KB_DB=${KB_DB:-$(ls $BUNDLE/work/kb-eval.sqlite 2>/dev/null || echo $KB_REPO/data/kb.sqlite)}
 MODELS=${MODELS:-"google/gemma-4-E4B-it google/gemma-3-27b-it"}
 
 source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
 conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
 cd "$KB_REPO"
 export PYTHONPATH="$KB_REPO/src" PYTHONUNBUFFERED=1
-# Same retrieval as the bundle's baseline: the index has bge-m3 vectors (model in the HF cache).
 export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache HF_HUB_OFFLINE=1
-export KB_EMBED_MODEL=BAAI/bge-m3
+# Dense vectors only if the index has them (bge-m3); otherwise BM25 + facts, as the bundle baseline ran.
+nvec=$(python -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from vectors').fetchone()[0])" "$KB_DB")
+if [[ $nvec != 0 && -z ${KB_EMBED_MODEL:-} ]]; then
+    export KB_EMBED_MODEL=BAAI/bge-m3
+fi
+echo "index: $KB_DB  embedder: ${KB_EMBED_MODEL:-none (BM25)}"
 
 for model in $MODELS; do
-    source scripts/alcf_env.sh "$model"
+    source scripts/alcf_env.sh "$model"   # also sets KB_ACL_GROUPS=public
     tag=alcf-$(echo "$model" | tr '/:' '__')
     echo "=== $model $(date)"
     python -m kb_assistant.cli --db "$KB_DB" eval --answers "$BUNDLE/repo/eval/teacher_heldout.yaml" \
