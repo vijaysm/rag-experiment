@@ -167,11 +167,24 @@ compare the new runs with each other first.
 
 | Job | Id | State |
 | --- | --- | --- |
-| `sophia_ft.pbs` pilot+train+merge, Gemma 4 E4B | 210822 | pilot passed (20 steps); training started 22:38 |
+| `sophia_ft.pbs` pilot+train+merge, Gemma 4 E4B | 210822 | done, exit 0, 2 h 47 min: training 2 h 28 min (606 steps), merge 5 min; `work/lora/` (checkpoints 200/400/600/606), `work/merged/` (15 GB) |
 | `eval_ft.pbs` quick test (base, 2 questions) | 210830 | passed in 7 min: server up, 2 answers written (`work/test-q2/`), judge skipped (no token) |
-| `eval_ft.pbs` base vs fine-tune, `-W depend=afterok:210822` | 210832 | held until training succeeds; no token passed, so it prints the judge commands |
+| `eval_ft.pbs` base vs fine-tune, `-W depend=afterok:210822` | 210832 | released after training; queued for a GPU. No token passed, so it prints the judge commands |
 | `alcf_baseline.pbs` | not submitted | needs `ALCF_AI_TOKEN` from the user |
 
-Training ran at ~12 s/step (606 steps, ~2 h). To judge 210832's answers, on a
-login node with a token: `export ALCF_AI_TOKEN=...; source scripts/alcf_env.sh`,
-then the `judge_answers.py` commands at the end of `work/eval_ft.log`.
+Training: train loss 0.044 (mean over both epochs; ~0.01-0.03 at the end),
+token accuracy 0.99. Held-out eval loss by epoch:
+
+| epoch | 0.33 | 0.66 | 0.99 | 1.32 | 1.65 | 1.98 | 2.0 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| eval loss | 0.0473 | 0.0415 | **0.0404** | 0.0408 | 0.0409 | 0.0413 | 0.0412 |
+
+Eval loss is lowest after one epoch and rises slightly in the second (mild
+overfitting, small in absolute terms). The merged model is from the final
+step; if the answer eval favours less fitting, retrain with `EPOCHS=1` or merge
+`work/lora/checkpoint-400`. The merge log line "no processor copied" is
+harmless: text serving needs only the tokenizer.
+
+To judge 210832's answers, on a login node with a token:
+`export ALCF_AI_TOKEN=...; source scripts/alcf_env.sh`, then the
+`judge_answers.py` commands at the end of `work/eval_ft.log`.
