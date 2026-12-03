@@ -103,3 +103,41 @@ class SchemaTest(unittest.TestCase):
             self.addCleanup(store.db.close)
             (row,) = store.lookup("compset", "1850_eam", "e3sm")
             self.assertEqual((row["key"], row["source"], row["doc_url"], row["version"]), ("WCYCL1850", "", None, "v1"))
+
+
+class VectorSearchTest(unittest.TestCase):
+    """search_vector keeps the vectors in memory; filters must still apply before ranking."""
+
+    def setUp(self):
+        import numpy as np
+        from kb_assistant.chunking import Chunk
+        self.np = np
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = Store(Path(self._tmp.name) / "kb.sqlite")
+        self.chunks = [
+            Chunk("e3sm", "docs", "doc", "a.md", "A", "public text"),
+            Chunk("e3sm", "confluence", "doc", "b.md", "B", "internal text", acl_group="e3sm-internal"),
+            Chunk("moab", "docs", "doc", "c.md", "C", "moab text"),
+        ]
+        self.store.add_chunks(self.chunks)
+        self.store.add_vectors([c.id for c in self.chunks],
+                               np.array([[1, 0], [0.99, 0.1], [0.5, 0.5]], dtype=np.float32))
+
+    def paths(self, **kw):
+        return [h.chunk.path for h in self.store.search_vector(self.np.array([1, 0], dtype=self.np.float32), **kw)]
+
+    def test_rank_and_filters(self):
+        self.assertEqual(self.paths(k=3), ["a.md", "b.md", "c.md"])
+        self.assertEqual(self.paths(k=3, acl_groups=["public"]), ["a.md", "c.md"])
+        self.assertEqual(self.paths(k=3, domain="moab"), ["c.md"])
+        self.assertEqual(self.paths(k=3, source="confluence"), ["b.md"])
+        self.assertEqual(self.paths(k=3, acl_groups=[]), [])
+        self.assertEqual(self.store.search_vector(self.np.ones(3, dtype=self.np.float32)), [])
+
+    def test_cache_follows_writes(self):
+        self.paths(k=3)  # fill the cache
+        self.store.clear_source("e3sm", "docs")
+        self.assertEqual(self.paths(k=3), ["b.md", "c.md"])
+        self.store.add_vectors([self.chunks[2].id], self.np.array([[2, 0]], dtype=self.np.float32))
+        self.assertEqual(self.paths(k=1), ["c.md"])

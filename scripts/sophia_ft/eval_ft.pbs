@@ -67,7 +67,7 @@ if source scripts/alcf_env.sh >/dev/null; then
 else
     echo "No ALCF token: answers kept. To judge them later (login node):"
     for tag in "${answered[@]}"; do
-        echo "  export ALCF_AI_TOKEN=...; source $KB_REPO/scripts/alcf_env.sh; python $BUNDLE/tools/judge_answers.py $WORK/answers-local-$tag.jsonl $QUESTIONS --out $WORK/judge-local-$tag.jsonl"
+        echo "  export ALCF_AI_TOKEN=...; source $KB_REPO/scripts/alcf_env.sh; /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag/bin/python $BUNDLE/tools/judge_answers.py $WORK/answers-local-$tag.jsonl $QUESTIONS --out $WORK/judge-local-$tag.jsonl"
     done
 fi
 echo "done $(date)"

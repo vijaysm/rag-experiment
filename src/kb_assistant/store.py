@@ -220,6 +220,7 @@ class Store:
 
     # ---- writing -------------------------------------------------------
     def clear_source(self, domain: str, source: str) -> None:
+        self._vcache = None
         ids = [r[0] for r in self.db.execute(
             "SELECT id FROM chunks WHERE domain=? AND source=?", (domain, source))]
         self.db.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(i,) for i in ids])
@@ -227,6 +228,7 @@ class Store:
         self.db.execute("DELETE FROM chunks WHERE domain=? AND source=?", (domain, source))
 
     def add_chunks(self, chunks: list[Chunk]) -> int:
+        self._vcache = None
         rows, fts = [], []
         seen = set()
         for c in chunks:
@@ -270,6 +272,7 @@ class Store:
              json.dumps(f.data), json.dumps([k.lower() for k in f.extra_keys])) for f in facts])
 
     def add_vectors(self, ids: list[str], vecs: np.ndarray) -> None:
+        self._vcache = None
         self.db.executemany(
             "INSERT OR REPLACE INTO vectors VALUES (?,?)",
             [(i, v.astype(np.float32).tobytes()) for i, v in zip(ids, vecs)])
@@ -352,28 +355,54 @@ class Store:
             rows = self.db.execute(sql, [fallback_q, *args, k]).fetchall()
         return [Hit(self._row_to_chunk(r), -r[-1]) for r in rows]
 
-    def search_vector(self, qvec: np.ndarray, k=20, domain=None, source=None, kind=None, acl_groups=None):
-        where, args = self._filters(domain, source, kind, acl_groups)
-        sql = ("SELECT c.*, v.vec FROM vectors v JOIN chunks c ON c.id = v.chunk_id"
-               + (" WHERE " + " AND ".join(where) if where else ""))
-        rows = self.db.execute(sql, args).fetchall()
-        if not rows:
-            return []
-        try:
-            dim = len(np.frombuffer(rows[0][-1], dtype=np.float32))
-            if qvec.shape[0] != dim:
-                return []
-            mat = np.vstack([np.frombuffer(r[-1], dtype=np.float32) for r in rows])
-            scores = mat @ qvec.astype(np.float32)
-            # Efficient top-k without full sort for large N
-            if len(scores) > k * 4:
-                part = np.argpartition(-scores, k)[:k]
-                top = part[np.argsort(-scores[part])]
+    def _vector_matrix(self):
+        """All vectors with their filter columns, read once and kept in memory: re-reading
+        ~80k vectors from SQLite per query took 20-90 s on Lustre. Reset by add_vectors."""
+        if getattr(self, "_vcache", None) is None:
+            rows = self.db.execute(
+                "SELECT c.id, c.domain, c.source, c.kind, c.acl_group, v.vec "
+                "FROM vectors v JOIN chunks c ON c.id = v.chunk_id").fetchall()
+            if not rows:
+                self._vcache = {"n": 0}
             else:
-                top = np.argsort(-scores)[:k]
-            return [Hit(self._row_to_chunk(rows[i][:-1]), float(scores[i])) for i in top]
-        except Exception:
+                dim = len(rows[0][5]) // 4
+                rows = [r for r in rows if len(r[5]) == dim * 4]
+                cols = {name: np.array([r[i] for r in rows], dtype=object)
+                        for i, name in enumerate(("id", "domain", "source", "kind", "acl_group"))}
+                cols["mat"] = np.frombuffer(b"".join(r[5] for r in rows), dtype=np.float32).reshape(-1, dim)
+                cols["n"] = len(rows)
+                self._vcache = cols
+        return self._vcache
+
+    def search_vector(self, qvec: np.ndarray, k=20, domain=None, source=None, kind=None, acl_groups=None):
+        vc = self._vector_matrix()
+        if not vc["n"] or qvec.shape[0] != vc["mat"].shape[1]:
             return []
+        # Same filters as _filters, applied before ranking (ACL never after).
+        mask = np.ones(vc["n"], dtype=bool)
+        if domain:
+            mask &= vc["domain"] == domain
+        if kind:
+            mask &= vc["kind"] == kind
+        if source:
+            mask &= np.isin(vc["source"], [source, f"{source}:facts"])
+        if acl_groups is not None:
+            mask &= np.isin(vc["acl_group"], list(acl_groups))
+        idx = np.flatnonzero(mask)
+        if not len(idx):
+            return []
+        # Score everything, then select: copying the filtered rows (vc["mat"][idx], ~330 MB)
+        # costs far more than the product itself.
+        scores = (vc["mat"] @ qvec.astype(np.float32))[idx]
+        if len(scores) > k * 4:
+            part = np.argpartition(-scores, k)[:k]
+            top = part[np.argsort(-scores[part])]
+        else:
+            top = np.argsort(-scores)[:k]
+        ids = [vc["id"][idx[i]] for i in top]
+        rows = {r[0]: r for r in self.db.execute(
+            f"SELECT * FROM chunks WHERE id IN ({','.join('?' * len(ids))})", ids)}
+        return [Hit(self._row_to_chunk(rows[cid]), float(scores[i])) for cid, i in zip(ids, top) if cid in rows]
 
     def search_facts(self, query, domain=None, acl_groups=None, source=None) -> list[Hit]:
         """Fact chunks whose key (or alias) exactly matches an identifier in the query."""
