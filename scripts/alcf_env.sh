@@ -29,6 +29,24 @@ fi
 
 export ALCF_INFERENCE_URL="${ALCF_INFERENCE_URL:-https://inference-api.alcf.anl.gov/resource_server/sophia/vllm/v1}"
 
+# Check the token before any work: an expired one (they last ~48 h) otherwise turns every answer
+# into an HTTP 401 error. list-endpoints needs a valid token but runs no model. The header goes
+# through stdin, so the token is not on a command line. Skip with ALCF_SKIP_TOKEN_CHECK=1.
+if [ -z "${ALCF_SKIP_TOKEN_CHECK:-}" ]; then
+    _alcf_code=$(printf 'header = "Authorization: Bearer %s"\n' "$ALCF_AI_TOKEN" | curl -s -m 30 -K - \
+        -o /dev/null -w '%{http_code}' "${ALCF_INFERENCE_URL%%/resource_server/*}/resource_server/list-endpoints")
+    case "$_alcf_code" in
+        401|403)
+            echo "alcf_env.sh: ALCF_AI_TOKEN is expired or invalid (HTTP $_alcf_code). Get a new one:" >&2
+            echo "  python inference_auth_token.py get_access_token   (see docs/ALCF_INFERENCE.md)" >&2
+            unset _alcf_code
+            return 1 2>/dev/null || exit 1 ;;
+        200) ;;
+        *) echo "alcf_env.sh: warning: token check got HTTP ${_alcf_code:-none} (service or proxy problem?)" >&2 ;;
+    esac
+    unset _alcf_code
+fi
+
 # kb ask (agents), kb ask --mode rag, kb eval --answers, kb eval-answers
 export KB_LLM_PROVIDER=alcf
 export KB_LLM_BASE_URL="$ALCF_INFERENCE_URL"

@@ -172,7 +172,7 @@ paper-less index are kept in `work/nopapers/`.
 | --- | --- |
 | `hf: command not found` | use `conda-e3sm-rag/bin/hf` (or activate the env) |
 | ALCF calls time out in a job | proxy missing: `source scripts/alcf_env.sh` sets it inside PBS jobs |
-| `HTTP 401/403 ... ALCF_AI_TOKEN` | token missing or expired (about 48 h); get a new one |
+| `HTTP 401/403 ... ALCF_AI_TOKEN`, or `alcf_env.sh: ALCF_AI_TOKEN is expired or invalid` | token expired (about 48 h); get a new one. `alcf_env.sh` now checks the token first, so jobs stop at once instead of writing 43 error answers (as the first `alcf_baseline.pbs` run did; kept in `work/expired-token/`) |
 | `Target module Gemma4ClippableLinear ... is not supported` | old `train_lora.py`; use the version with `LORA_TARGETS` |
 | CUDA out of memory in `pilot` | lower `MAX_LENGTH` (p95 is 2316 tokens) or use Gemma 4 E2B |
 | job log empty while running | PBS writes `-o` logs at job end; watch `work/train.log` or `work/serve-*.log` |
@@ -189,7 +189,7 @@ paper-less index are kept in `work/nopapers/`.
 | `eval_ft.pbs` quick test (base, 2 questions) | 210830 | passed in 7 min: server up, 2 answers written (`work/test-q2/`), judge skipped (no token) |
 | `eval_ft.pbs` base vs fine-tune, Sophia index (no papers) | 210832, 210982, 210984 | 210832 hit the 3 h walltime (vector search took 20-90 s per query, since fixed); the fine-tune half was rerun. Invalid comparison: the index lacks the papers (`work/nopapers/`) |
 | `eval_ft.pbs` base vs fine-tune, bundle index | 211068 | done in 28 min. Cites a passage holding the answer: base 38/39, ft 37/39; cites anything: base 42/43, ft 43/43. Mean answer length 96 (base) vs 50 (ft) tokens. Not judged yet (no token) |
-| `alcf_baseline.pbs` | not submitted | needs `ALCF_AI_TOKEN` from the user |
+| `alcf_baseline.pbs` | first run (2026-12-05) | failed: the token had expired, every answer was an HTTP 401 error; resubmit with a fresh token |
 
 Training: train loss 0.044 (mean over both epochs; ~0.01-0.03 at the end),
 token accuracy 0.99. Held-out eval loss by epoch:
