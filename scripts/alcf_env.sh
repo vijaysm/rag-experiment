@@ -52,15 +52,16 @@ export KB_LLM_PROVIDER=alcf
 export KB_LLM_BASE_URL="$ALCF_INFERENCE_URL"
 export KB_LLM_MODEL="${1:-${KB_LLM_MODEL:-google/gemma-4-31B-it}}"
 # Judge for kb eval-answers: a different, larger model than the one being judged.
-export KB_JUDGE_PROVIDER="${KB_JUDGE_PROVIDER:-alcf}"
-export KB_JUDGE_BASE_URL="${KB_JUDGE_BASE_URL:-$ALCF_INFERENCE_URL}"
+export KB_JUDGE_PROVIDER=alcf KB_JUDGE_BASE_URL="$ALCF_INFERENCE_URL"
 export KB_JUDGE_MODEL="${KB_JUDGE_MODEL:-meta-llama/Llama-3.3-70B-Instruct}"
 # Only public passages are sent to the service unless you widen this deliberately.
 export KB_ACL_GROUPS="${KB_ACL_GROUPS:-public}"
 
-# Fine-tuning bundle judge (tools/judge_answers.py reads JUDGE_*).
-export JUDGE_URL="${JUDGE_URL:-$ALCF_INFERENCE_URL}"
-export JUDGE_MODEL="${JUDGE_MODEL:-$KB_JUDGE_MODEL}"
+# Fine-tuning bundle judge (tools/judge_answers.py reads JUDGE_*). Always the ALCF service here:
+# a JUDGE_URL left in the shell (e.g. the bundle README's http://localhost:8001/v1) would get the
+# ALCF token and fail through the proxy. Choose the judge model with KB_JUDGE_MODEL.
+export JUDGE_URL="$ALCF_INFERENCE_URL"
+export JUDGE_MODEL="$KB_JUDGE_MODEL"
 export JUDGE_API_KEY="$ALCF_AI_TOKEN"
 
 echo "ALCF inference: $KB_LLM_MODEL (judge $KB_JUDGE_MODEL) via $ALCF_INFERENCE_URL${https_proxy:+ (proxy $https_proxy)}"
