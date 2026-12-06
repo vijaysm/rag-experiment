@@ -11,6 +11,11 @@ if [ -n "${PBS_JOBID:-}" ]; then
     export https_proxy="${https_proxy:-http://proxy.alcf.anl.gov:3128}"
     export http_proxy="${http_proxy:-http://proxy.alcf.anl.gov:3128}"
     export no_proxy="${no_proxy:-localhost,127.0.0.1}"
+else
+    # Login node: go direct even if the login shell exports a proxy (the proxy has refused
+    # CONNECT from login nodes with "Tunnel connection failed: 403 Forbidden").
+    export no_proxy="${no_proxy:+$no_proxy,}inference-api.alcf.anl.gov"
+    export NO_PROXY="$no_proxy"
 fi
 
 # No token in the environment: ask ALCF's helper for a fresh one. It refreshes from the Globus
@@ -64,4 +69,4 @@ export JUDGE_URL="$ALCF_INFERENCE_URL"
 export JUDGE_MODEL="$KB_JUDGE_MODEL"
 export JUDGE_API_KEY="$ALCF_AI_TOKEN"
 
-echo "ALCF inference: $KB_LLM_MODEL (judge $KB_JUDGE_MODEL) via $ALCF_INFERENCE_URL${https_proxy:+ (proxy $https_proxy)}"
+echo "ALCF inference: $KB_LLM_MODEL (judge $KB_JUDGE_MODEL) via $ALCF_INFERENCE_URL$( [ -n "${PBS_JOBID:-}" ] && echo " (proxy $https_proxy)" || echo " (direct)")"
