@@ -1,0 +1,956 @@
+\documentclass[11pt]{article}
+
+% ------------------------------------------------------------------ packages
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\definecolor{cCorrect}{RGB}{46,125,50}
+\definecolor{cPartial}{RGB}{249,168,37}
+\definecolor{cWrong}{RGB}{198,40,40}
+\definecolor{cTrain}{RGB}{31,119,180}
+\definecolor{cEval}{RGB}{214,39,40}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\gemmaFour}{Gemma~4~E4B}
+
+\title{Grounded Small Language Models for Earth System Model Software:\\
+Retrieval-Augmented Fine-Tuning on a Leadership Computing Facility}
+
+\author{Vijay S.\ Mahadevan\\
+Mathematics and Computer Science Division\\
+Argonne National Laboratory, Lemont, IL, USA}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+% ================================================================== abstract
+\begin{abstract}
+Large scientific software projects such as the Energy Exascale Earth System
+Model (E3SM) and the MOAB mesh library accumulate knowledge across source code,
+configuration files, documentation, mailing-list style posts and the
+peer-reviewed literature. Developers and users need answers that are correct,
+traceable to a source, and produced by models that can run inside the
+facility that hosts the code and data. We describe an end-to-end pipeline that
+builds a citation-grounded question-answering assistant from a small, openly
+licensed language model and evaluates it on held-out scientific literature. The
+assistant combines a hybrid lexical and structured retrieval index over
+E3SM, CIME and MOAB sources with a model adapted by retrieval-augmented
+fine-tuning (RAFT): 5,087 training examples, 91\% of them derived
+deterministically from repository facts and 9\% written by a teacher model with
+verbatim evidence, teach the model to answer only from numbered passages, to
+cite them, and to abstain when the passages are silent. We adapt
+\gemmaFour{} (7.9\,B parameters, about 4\,B active per token) with low-rank
+adapters on a single NVIDIA A100 of the Argonne Leadership Computing Facility's
+Sophia system in under three hours, serve it locally, and grade it with a
+larger open model hosted on the facility's inference service. On 43 questions
+drawn from six papers that were excluded from all training data, the adapted
+model answers 29 questions correctly against 27 for its untuned base and for a
+reference Gemma~3 baseline, never declines to answer when the evidence is
+present, cites a passage in every answer, and halves answer length. The
+improvement in correctness is within statistical noise for a test set of this
+size (paired sign test $p=0.77$). Two findings dominate the error budget
+instead: without the relevant papers in the index, the same model answers 1 of
+43 questions correctly, and the remaining errors are mostly misread numbers and
+contradicted details of the passages.
+We report the full methodology, the facility-scale implementation, and the
+lessons that matter for deploying grounded assistants for scientific codes.
+\end{abstract}
+
+% ================================================================== introduction
+\section{Introduction}
+\label{sec:intro}
+
+Earth system models are among the largest scientific codes in production use.
+E3SM~\cite{golaz2019e3sm} couples atmosphere, land, ocean, sea-ice, river and
+land-ice components through the Common Infrastructure for Modeling the Earth
+(CIME)~\cite{cime} and relies on libraries such as MOAB~\cite{tautges2004moab}
+for mesh handling and remapping~\cite{mahadevan2022mira}. The knowledge needed
+to configure, run and extend such a model is spread over millions of lines of
+Fortran, C++ and Python, thousands of XML configuration entries (component
+sets, grids, machines, namelist variables), user guides, developer pages,
+project blogs and a body of peer-reviewed papers that document the science and
+the numerics. Locating an answer, and trusting it, consumes a large fraction of
+a new developer's time.
+
+Large language models (LLMs) can answer such questions fluently, but three
+properties make them hard to deploy for scientific software. First, a fluent
+answer that cannot be traced to a source is of limited use to a scientist who
+must defend a configuration choice. Second, the most capable models are
+offered as external services, whereas much of the relevant material
+(unpublished design documents, internal wiki pages, licensed papers) must not
+leave the institution. Third, the knowledge changes with every model release,
+so it must be retrieved rather than memorized.
+
+Retrieval-augmented generation (RAG)~\cite{lewis2020rag,gao2023ragsurvey}
+addresses the first and third points: a retriever selects passages and the
+model answers from them, ideally citing each claim. Small open-weight models
+address the second, because they can be served on hardware the institution
+controls. Small models, however, follow grounding instructions less reliably
+than large ones: they ignore the passages, cite incorrectly, or refuse when the
+answer is present. Retrieval-augmented fine-tuning
+(RAFT)~\cite{zhang2024raft} trains a model on examples that mix relevant and
+distractor passages so that it learns to read, cite and abstain.
+
+This paper reports a complete instance of that recipe for E3SM and MOAB, built
+and evaluated on the Sophia system of the Argonne Leadership Computing Facility
+(ALCF). Our contributions are:
+\begin{enumerate}
+  \item A hybrid retrieval index over code, configuration, documentation and
+        literature, with an exact-identifier fact lane and access-control
+        filtering applied before ranking (\cref{sec:system}).
+  \item A RAFT training set in which 91\% of the targets are correct by
+        construction, derived from parsed repository facts, complemented by
+        teacher-written examples tied to verbatim evidence and by explicit
+        abstention examples, with a license-aware split that holds six papers
+        out of all training data (\cref{sec:data}).
+  \item A parameter-efficient adaptation of \gemmaFour{} on one GPU, the
+        modifications required by its multimodal architecture, and a
+        facility-native pipeline for training, local serving, hosted
+        baselines and model-based grading (\cref{sec:method,sec:impl}).
+  \item A controlled evaluation of the base and adapted models, a hosted
+        deployment of the same weights and an independent baseline, with
+        paired statistics, a retrieval-coverage ablation, an analysis of judge
+        sensitivity and an error analysis (\cref{sec:setup,sec:results}).
+\end{enumerate}
+The central result is sobering and, we argue, useful: fine-tuning made the
+small model a better-behaved grounded assistant (it always cites, never
+wrongly abstains and is concise), but measured correctness is bounded by what
+the retriever supplies and by the model's fidelity to numbers in the passages,
+not by the adaptation.
+
+% ================================================================== related work
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Retrieval-augmented generation.}
+RAG conditions generation on retrieved passages~\cite{lewis2020rag}; the
+design space of retrievers, rerankers and prompting strategies is surveyed
+in~\cite{gao2023ragsurvey}. Lexical retrieval with BM25~\cite{robertson2009bm25}
+remains a strong baseline for technical text with rare identifiers, and dense
+embeddings such as BGE-M3~\cite{chen2024bgem3} complement it for paraphrased
+queries. Reciprocal rank fusion (RRF)~\cite{cormack2009rrf} combines ranked
+lists without score calibration. Models are known to use long contexts
+unevenly~\cite{liu2024lost}, which motivates short, well-ranked contexts.
+
+\paragraph{Teaching models to use retrieved context.}
+Self-RAG~\cite{asai2024selfrag} trains a model to decide when to retrieve and
+to critique its own generations. RAFT~\cite{zhang2024raft} fine-tunes on
+question--passage sets that include distractors and, for a fraction of
+examples, omit the relevant passage entirely, which teaches the model to
+ignore irrelevant context and to abstain. Comparisons of knowledge injection by
+fine-tuning versus retrieval~\cite{ovadia2024finetuning} find retrieval more
+reliable for new facts, which supports using fine-tuning for behaviour rather
+than knowledge. Continued domain pre-training~\cite{gururangan2020dontstop} is
+an alternative we leave out of the main experiments.
+
+\paragraph{Parameter-efficient adaptation.}
+Low-rank adaptation (LoRA)~\cite{hu2022lora} trains rank-$r$ updates to frozen
+weight matrices; QLoRA~\cite{dettmers2023qlora} additionally quantizes the
+base model. Gradient checkpointing~\cite{chen2016checkpointing} trades
+recomputation for activation memory. We use LoRA in bfloat16 without
+quantization, implemented with Transformers~\cite{wolf2020transformers},
+PEFT~\cite{peft} and TRL~\cite{trl}.
+
+\paragraph{Evaluating grounded answers.}
+Model-based grading (``LLM-as-a-judge'') correlates well with human
+preferences when the judge is strong and the rubric
+explicit~\cite{zheng2023judge}; RAG-specific metrics such as faithfulness and
+context relevance are formalized in RAGAs~\cite{es2024ragas}. We combine
+deterministic citation checks with reference-based grading by an independent
+judge and report the sensitivity of conclusions to the choice of judge.
+
+% ================================================================== system
+\section{A Grounded Assistant for E3SM and MOAB}
+\label{sec:system}
+
+\Cref{fig:overview} shows the system. A knowledge base is built from source
+repositories and documents; at question time a hybrid retriever selects eight
+passages, the model answers from them with numbered citations, and the
+citations are checked against the passages that were actually supplied.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 7mm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=9mm, text width=27mm, fill=white},
+  src/.style={box, fill=blue!6},
+  proc/.style={box, fill=orange!8},
+  mdl/.style={box, fill=green!8},
+  arr/.style={-{Latex[length=2mm]}, thick}]
+  \node[src] (repo) {Repositories\\\footnotesize E3SM, CIME, MOAB};
+  \node[src, below=of repo] (docs) {Documentation\\\footnotesize guides, SIGMA site};
+  \node[src, below=of docs] (papers) {Papers\\\footnotesize licensed full text};
+  \node[proc, right=of docs, text width=30mm] (kb) {Knowledge base\\\footnotesize chunks, FTS5 index,\\ facts, ACL groups};
+  \node[proc, right=of kb, text width=30mm] (ret) {Hybrid retriever\\\footnotesize BM25 lanes + facts\\ (+ dense) $\rightarrow$ RRF};
+  \node[mdl, right=of ret] (llm) {Grounded model\\\footnotesize answer with [$n$]};
+  \node[proc, below=of llm] (chk) {Citation check\\\footnotesize valid, gold};
+  \node[proc, above=of ret, text width=30mm] (q) {Question\\\footnotesize + access groups};
+  \draw[arr] (repo) -- (kb); \draw[arr] (docs) -- (kb); \draw[arr] (papers) -- (kb);
+  \draw[arr] (kb) -- (ret); \draw[arr] (q) -- (ret);
+  \draw[arr] (ret) -- node[above, font=\footnotesize]{top 8} (llm);
+  \draw[arr] (llm) -- (chk);
+  \begin{scope}[on background layer]
+    \node[draw=gray, dashed, rounded corners, fit=(repo)(papers)(kb), inner sep=3mm,
+          label={[font=\footnotesize\itshape]below:offline ingestion}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{The grounded assistant. Sources are chunked and indexed offline with
+an access-control group per chunk; at query time, passages are retrieved only
+from the groups the caller may see, fused by reciprocal rank, and passed to the
+model with numbered labels that the answer must cite.}
+\label{fig:overview}
+\end{figure}
+
+\subsection{Knowledge base}
+\label{sec:kb}
+
+The knowledge base used in the experiments contains 86,823 chunks from ten
+sources in two domains (\cref{tab:kb}). Source code and configuration files
+are split along syntactic units (routines, XML elements) into windows of at
+most 120 lines and 2,400 characters with a small overlap, so that every chunk
+carries a path and line range that a citation can point to. Documents are
+split by section. Papers are split by page and carry a full bibliographic
+citation including the page number. Each chunk records its domain, source,
+kind, version (for repositories, the branch and commit) and an access-control
+group.
+
+In addition to text, configuration files are parsed into structured
+\emph{facts}: component sets with their long names, grids and their
+components, machines, namelist variables with their defaults and valid values,
+tool options and public API routines. Each fact is keyed by its identifier and
+aliases and points to the file and line where it is defined. Facts serve two
+purposes: they give the retriever an exact-match lane for identifiers that
+lexical scoring handles poorly (\code{WCYCL1850}, \code{ne30pg2\_EC30to60E2r2}),
+and they are the raw material for training targets that are correct by
+construction (\cref{sec:data}).
+
+\begin{table}[t]
+\centering
+\caption{Contents of the knowledge base used for evaluation (chunks per source
+and kind). The Confluence sources are restricted to the
+\code{e3sm-internal} group and are never passed to models in the experiments
+reported here.}
+\label{tab:kb}
+\small
+\begin{tabular}{llrl}
+\toprule
+Domain & Source & Chunks & Kinds \\
+\midrule
+\multirow{5}{*}{E3SM} & E3SM repository & 58,094 & code, config, doc \\
+ & CIME repository & 2,443 & code, config, doc \\
+ & E3SM facts & 4,434 & fact \\
+ & E3SM papers & 3,561 & paper \\
+ & E3SM Confluence (internal) & 7,663 & wiki \\
+\midrule
+\multirow{5}{*}{MOAB} & MOAB repository & 8,729 & code, doc \\
+ & MOAB facts & 204 & fact \\
+ & MOAB papers & 1,179 & paper \\
+ & SIGMA website & 194 & doc \\
+ & MOAB Confluence (internal) & 322 & wiki \\
+\midrule
+ & Total & 86,823 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Hybrid retrieval}
+\label{sec:retrieval}
+
+Retrieval runs several ranked lists (``lanes'') and fuses them by reciprocal
+rank (\cref{alg:retrieve}). A full-text BM25 lane over all chunks weights
+title, path and body as 5:3:1. Because code chunks vastly outnumber prose,
+a second BM25 lane is restricted to prose kinds (documentation, papers, wiki),
+and further lanes are added when the question names a model component (a path
+prefix such as \code{components/eam/}) or asks where something is implemented
+(a code-only lane). An exact-identifier lane returns facts whose key or alias
+matches an identifier in the question. When the index carries embeddings, a
+dense lane scores all permitted chunks by inner product with the embedded
+question. Fusion uses RRF
+with $k=60$, deduplicating near-identical passages, and the top eight passages
+form the context.
+
+Access control is part of retrieval, not a post-filter: each lane is restricted
+to the caller's access groups before ranking, so that an internal page can
+neither be shown nor displace a public passage. In all experiments in this
+paper the permitted group is \code{public}.
+
+\begin{algorithm}[t]
+\caption{Hybrid retrieval with access control and reciprocal rank fusion.}
+\label{alg:retrieve}
+\begin{algorithmic}[1]
+\Require question $q$, permitted groups $G$, passages $k$ (default 8), fusion constant $c=60$
+\State $n \gets \max(50, 5k)$
+\State $\mathcal{L} \gets [\,\textsc{BM25}(q, n \mid G),\ \textsc{BM25}(q, n \mid G, \text{prose})\,]$
+\If{$q$ asks where something is implemented} \State append $\textsc{BM25}(q, n \mid G, \text{code})$ \EndIf
+\ForAll{component $m$ named in $q$} \State append $\textsc{BM25}(q, n \mid G, \text{prose}, \text{path prefix of } m)$ \EndFor
+\State append $\textsc{Facts}(\textsc{Identifiers}(q) \mid G)$ \Comment{exact key or alias match}
+\If{embeddings available} \State append $\textsc{Dense}(\textsc{Embed}(q), n \mid G)$ \EndIf
+\State $s(p) \gets 0$ for every passage $p$
+\ForAll{list $L \in \mathcal{L}$}
+  \ForAll{$(\textit{rank}, p) \in \textsc{Enumerate}(L)$}
+    \State $s(\textsc{Canonical}(p)) \mathrel{+}= 1/(c + \textit{rank} + 1)$ \Comment{near-duplicates share a key}
+  \EndFor
+\EndFor
+\State \Return the $k$ passages with largest $s$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Grounded answering}
+\label{sec:answering}
+
+The model receives a system instruction (answer only from the numbered
+passages, cite every factual claim as $[n]$, never cite a number that is not
+present, and say so when the passages do not contain the answer) followed by
+the passages, each with a \emph{title $|$ citation} header, and the question.
+If an answer contains no citation although passages were supplied, the request
+is repeated once with an explicit reminder. Every answer is then checked
+deterministically: whether it cites anything, whether every cited number
+exists in the context, and, when the question carries an expected source,
+whether a cited passage comes from it.
+
+% ================================================================== data
+\section{Training Data}
+\label{sec:data}
+
+The training set follows the RAFT recipe~\cite{zhang2024raft}. Each example is
+a three-turn conversation: a short grounding instruction, a user turn with
+three or four numbered passages and a question, and an assistant answer that
+uses only those passages and cites them. One passage holds the answer and the
+others are distractors sampled at random, with a fixed seed, from the same
+source pool (the index for fact examples, the licensed passage pool for teacher
+examples). In about 10\% of examples
+the answering passage is removed and the target is an abstention (``The
+provided context does not contain this information''). The loss is computed on
+the assistant turn only. \Cref{tab:data} summarizes the composition and
+\cref{alg:raft} the construction.
+
+\paragraph{Fact-derived examples (91\%).}
+Templates turn parsed facts into questions with exact answers: the long name
+of a component set, the components of a grid, the default and valid values of
+a namelist variable, the options of a tool, the operations of a public API
+routine, or the settings of a supported machine. The passage holding the
+definition is the gold passage, so the target is correct by construction and
+cites the right passage. These examples teach the behaviours we want (read,
+cite, copy identifiers and values exactly, abstain) on material where
+correctness is certain.
+
+\paragraph{Teacher examples (9\%).}
+To cover prose (papers and the SIGMA project website), a teacher model wrote
+question--answer pairs from individual passages, each paired with a verbatim
+evidence quote from the passage. The pairs were assembled into RAFT examples
+with distractors in the same way. A manual audit of 60 randomly chosen teacher
+answers found 59 fully supported by their evidence and one partially supported;
+the main systematic weakness was that answers sometimes dropped the hedging of
+the source.
+
+\paragraph{Licensing and the held-out split.}
+Training text comes only from sources that permit it: papers under CC~BY,
+CC~BY-SA, CC0 or in the public domain (33 papers for training), the project
+website with the project's authorization, and facts from the BSD-licensed
+repositories. Internal wiki pages and papers without a suitable license are
+never used for training, although they may be retrieved at inference for
+users entitled to them. Six further papers (\cref{tab:heldout}), all licensed
+CC~BY, are held out of every training example, including as distractors; the
+43 evaluation questions are drawn from them.
+
+\begin{table}[t]
+\centering
+\caption{Composition of the RAFT training set (5,087 examples). Abstentions
+are examples whose answering passage was removed.}
+\label{tab:data}
+\small
+\begin{tabular}{llrr}
+\toprule
+Origin & Question template & Examples & Abstentions \\
+\midrule
+\multirow{6}{*}{Repository facts} & namelist variable & 3,143 & 331 \\
+ & grid & 634 & 60 \\
+ & component set & 469 & 52 \\
+ & machine & 180 & 14 \\
+ & tool option & 142 & 18 \\
+ & API routine & 62 & 3 \\
+\midrule
+\multirow{2}{*}{Teacher, with evidence} & project website (SIGMA) & 243 & 30 \\
+ & papers (CC~BY / public domain) & 214 & 13 \\
+\midrule
+ & Total & 5,087 & 521 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{algorithm}[t]
+\caption{Construction of one RAFT example.}
+\label{alg:raft}
+\begin{algorithmic}[1]
+\Require question $q$, answer $a$, gold passage $p^\star$, index $I$, abstention rate $\rho=0.1$, random source $R$
+\State $D \gets$ three passages sampled by $R$ from the pool of $p^\star$, excluding $p^\star$ and every held-out paper
+\If{$R() < \rho$}
+  \State $C \gets \textsc{Shuffle}(D)$; \quad $y \gets$ ``The provided context does not contain this information.''
+\Else
+  \State $C \gets \textsc{Shuffle}(D \cup \{p^\star\})$; \quad $j \gets$ position of $p^\star$ in $C$
+  \State $y \gets a$ with citation $[j]$
+\EndIf
+\State \Return $\langle$\,system instruction,\ ``Context: $[1]\,C_1 \ldots [|C|]\,C_{|C|}$ Question: $q$'',\ $y$\,$\rangle$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[t]
+\centering
+\caption{Held-out papers and the number of evaluation questions drawn from
+each. None of their text appears in any training example.}
+\label{tab:heldout}
+\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xlr}
+\toprule
+Paper & Short name & Questions \\
+\midrule
+E3SM version 1 single-column model~\cite{bogenschutz2020scm} & SCM & 8 \\
+Climate reproducibility testing with false discovery rate correction~\cite{kelleher2026fdr} & FDR & 8 \\
+Omega ocean model v0.1.0 for exascale architectures~\cite{petersen2026omega} & Omega & 8 \\
+The Kokkos EcoSystem~\cite{trott2021kokkos} & Kokkos & 7 \\
+Lateral subsurface flow in the E3SM Land Model~\cite{qiu2024elmlat} & ELMlat & 6 \\
+A fast I/O library for high-resolution climate models~\cite{huang2014io} & I/O & 6 \\
+\midrule
+Total & & 43 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ================================================================== method
+\section{Model Adaptation}
+\label{sec:method}
+
+\subsection{Choice of base model}
+
+We required an open-weight model that fits training on a single 40\,GB GPU,
+has a chat template that supports tool calls (the assistant also has an
+agentic mode not evaluated here), carries a permissive license, and is also
+available on the facility's hosted inference service, so that the same weights
+can be compared in local and hosted deployments. \gemmaFour{}~\cite{gemma4card}
+satisfies all four: it has 7.9\,B parameters of which about 4\,B are active per
+token, is released under Apache~2.0, and its instruction-tuned variant is
+hosted on the ALCF inference service~\cite{alcfinference}. Its predecessor
+Gemma~3 4B~\cite{gemma3}, the original target of the training bundle, is
+gated, lacks tool calling in its template and is not hosted. All 5,087
+training examples render under the \gemmaFour{} template within 4,096 tokens
+(median 1,564, 95th percentile 2,316), so none is truncated or dropped.
+
+\subsection{Low-rank adaptation of a multimodal checkpoint}
+
+We train LoRA adapters~\cite{hu2022lora} of rank $r=16$ and scale $\alpha=32$
+(dropout 0.05) on the attention projections ($W_q, W_k, W_v, W_o$) and the
+gated feed-forward projections ($W_{\text{gate}}, W_{\text{up}},
+W_{\text{down}}$) of every language-model layer. Like Gemma~3, the \gemmaFour{}
+checkpoint also contains vision and audio encoders whose layers use the same
+projection names; in \gemmaFour{} these are wrapped in a clipping linear layer
+that the adapter library cannot adapt. We therefore select target modules with
+a pattern that excludes the vision, audio and multimodal-embedding submodules,
+which both avoids the failure and spends no parameters on encoders that are
+idle for text. The result is 258 adapted matrices with 34.9\,M trainable
+parameters, 0.44\% of the model.
+
+Training uses the next-token loss on assistant tokens only, the AdamW
+optimizer with a linearly decaying learning rate from $2\times10^{-4}$, bfloat16
+weights and activations, a micro-batch of one sequence and gradient
+accumulation over 16, for an effective batch of 16 conversations. Activations
+are recomputed in the backward pass (gradient checkpointing,
+\cite{chen2016checkpointing}), which makes 4,096-token sequences of an
+8\,B-parameter model fit in 40\,GB. A random 5\% of the examples (254) is held
+back to monitor loss; the remaining 4,833 are trained for two epochs, 606
+optimizer steps. After training, the adapter is merged into the base weights
+to produce a stand-alone model. \Cref{tab:hparams} lists the configuration.
+
+\begin{table}[t]
+\centering
+\caption{Fine-tuning configuration.}
+\label{tab:hparams}
+\small
+\begin{tabular}{ll}
+\toprule
+Base model & \code{google/gemma-4-E4B-it}, bfloat16 \\
+Adapted modules & $W_q, W_k, W_v, W_o, W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$, language model only (258) \\
+LoRA rank / scale / dropout & 16 / 32 / 0.05 \\
+Trainable parameters & 34.9\,M (0.44\%) \\
+Loss & assistant tokens only \\
+Optimizer, schedule & AdamW, linear decay from $2\times10^{-4}$, no warm-up \\
+Batch & 1 sequence $\times$ 16 accumulation steps \\
+Maximum sequence length & 4,096 tokens (no example truncated) \\
+Epochs / steps & 2 / 606 \\
+Monitoring split & 5\% (254 examples), evaluated every 100 steps \\
+Memory & gradient checkpointing (non-reentrant) \\
+Seed & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ================================================================== implementation
+\section{Implementation on a Leadership Computing Facility}
+\label{sec:impl}
+
+\subsection{Hardware and software}
+
+All training and local inference ran on Sophia at ALCF, an NVIDIA DGX A100
+system, using one A100-SXM4 GPU with 40\,GB of memory per job, scheduled
+through PBS on the shared single-GPU queue. The software stack is Python~3.15
+with PyTorch~2.15, Transformers~5.22~\cite{wolf2020transformers},
+PEFT~0.21~\cite{peft}, TRL~1.17~\cite{trl} and Accelerate~1.15. The knowledge
+base is a single SQLite database with an FTS5 full-text index, and the
+assistant is a Python package with a command-line interface for ingestion,
+retrieval, question answering, evaluation and training-data generation. Model
+weights are downloaded once on a login node into a shared cache on the Lustre
+project file system, and compute jobs run with the hub in offline mode,
+because compute nodes reach the internet only through a proxy.
+
+\subsection{Job pipeline}
+
+The workflow is a chain of batch jobs (\cref{fig:pipeline}). A \emph{pilot}
+stage runs 20 optimizer steps on 256 examples to validate model loading, GPU
+memory and data before committing GPU hours; it exposed the adapter
+incompatibility described in \cref{sec:method} within minutes. The
+\emph{train} stage then runs the full schedule and checkpoints every 200
+steps, and the \emph{merge} stage writes the merged model. An evaluation job,
+submitted with a dependency on the success of training, serves each model in
+turn on the GPU, answers all questions through the same retrieval and
+prompting code that serves users, and stops the server. Hosted baselines run
+the same evaluation against the facility's inference service, and a final
+step grades every answer set with the same judge.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=4mm and 6mm,
+  job/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=10mm, text width=22mm},
+  arr/.style={-{Latex[length=2mm]}, thick}]
+  \node[job, fill=orange!8] (pilot) {pilot\\\footnotesize 20 steps};
+  \node[job, fill=orange!8, right=of pilot] (train) {train\\\footnotesize 606 steps, 2.5\,h};
+  \node[job, fill=orange!8, right=of train] (merge) {merge\\\footnotesize 5\,min};
+  \node[job, fill=green!8, right=of merge] (eval) {local eval\\\footnotesize base, ft};
+  \node[job, fill=blue!6, below=8mm of eval] (judge) {judge\\\footnotesize all answer sets};
+  \node[job, fill=blue!6, left=of judge, text width=30mm] (hosted) {hosted baselines\\\footnotesize ALCF inference};
+  \node[draw, dashed, rounded corners, fit=(pilot)(train)(merge), inner sep=2mm,
+        label={[font=\footnotesize\itshape]above:one GPU job (A100 40\,GB)}] {};
+  \draw[arr] (pilot) -- (train); \draw[arr] (train) -- (merge);
+  \draw[arr] (merge) -- node[above, font=\footnotesize]{afterok} (eval);
+  \draw[arr] (eval) -- (judge); \draw[arr] (hosted) -- (judge);
+\end{tikzpicture}
+\caption{Batch pipeline on Sophia. Orange: training job; green: local
+evaluation job, released automatically when training succeeds; blue: steps that
+call the hosted inference service (baselines and grading).}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Local serving and evaluation}
+
+Because the evaluation should measure the model rather than a serving stack,
+we serve the base and adapted models with a minimal OpenAI-compatible
+endpoint built directly on the Transformers generation API. It processes one
+request at a time and decodes greedily, so repeated evaluations produce
+identical answers; generation is limited to 1,200 new tokens and was never
+truncated in practice. Both models therefore see byte-identical prompts and
+passages, and differ only in their weights. A production deployment would use
+a batched server such as vLLM~\cite{kwon2023vllm}, which the hosted service
+uses.
+
+\Cref{alg:eval} summarizes the evaluation protocol. Answers are stored with
+the identifiers of the passages they were given, so that citation checks and
+grading are repeatable without re-running retrieval or generation.
+
+\begin{algorithm}[t]
+\caption{Evaluation protocol for one model $M$.}
+\label{alg:eval}
+\begin{algorithmic}[1]
+\Require questions $Q$ with reference answer $r_q$, evidence $e_q$ and expected source $s_q$; judge $J$
+\ForAll{$q \in Q$}
+  \State $P \gets \textsc{Retrieve}(q, k{=}8, G{=}\{\text{public}\})$ \Comment{\cref{alg:retrieve}}
+  \State $a \gets M(\text{instruction}, P, q)$; if $a$ cites nothing, ask once more with a reminder
+  \State record $\textit{cites}(a)$, $\textit{valid}(a, P)$, $\textit{gold}(a, P, s_q)$ and the passages $P$
+\EndFor
+\ForAll{$q \in Q$}
+  \State $v_q \gets J(\text{rubric}, q, r_q, e_q, a_q) \in \{\textsc{Correct}, \textsc{Partial}, \textsc{Wrong}\}$
+\EndFor
+\State \Return citation rates and the verdict distribution
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Hosted inference and data governance}
+
+The facility's inference service exposes open models through an
+OpenAI-compatible interface authenticated with short-lived tokens. We use it
+for two roles: hosted baselines (the same \gemmaFour{} weights, served by the
+facility) and the judge. Because questions and passages leave the GPU node in
+both roles, the access filter of \cref{sec:retrieval} restricts every request
+to public passages, and the internal wiki sources in \cref{tab:kb} are never
+transmitted. Tokens are passed to batch jobs from the submitting shell's
+environment and are never written to disk; a token check before any work
+stops a job immediately when a token has expired, instead of producing a full
+set of failed answers.
+
+\subsection{Performance engineering}
+
+Two inefficiencies, invisible on a workstation, dominated the first evaluation
+runs on the parallel file system. The dense retrieval lane re-read all 81,243
+vectors from SQLite for every question, taking 20--90\,s per query on Lustre;
+keeping the vector matrix in memory after the first query reduced this to
+0.01\,s. A second cost was in the scoring itself: selecting the permitted rows
+before the matrix--vector product copied a 330\,MB matrix per query, whereas
+scoring all rows and then selecting is essentially free. Importing the
+embedding stack from the parallel file system also cost about three minutes per
+process. With the lexical index of \cref{tab:kb}, which needs no embedding
+model, the complete local evaluation of two models on 43 questions, including
+model loading, takes 28 minutes, against more than three hours before these
+changes; generation itself takes 1.5--6\,s per answer.
+
+% ================================================================== setup
+\section{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Questions.} The 43 held-out questions (\cref{tab:heldout}) were
+written by the teacher from the six held-out papers, each with a reference
+answer and a verbatim evidence quote. They probe specific findings, methods and
+numbers (``How much did lateral groundwater flow change simulated surface soil
+temperature?'', ``On which E3SM resolution was the reproducibility test
+evaluated?'').
+
+\paragraph{Systems.} We compare four answer sets:
+(i) \emph{Gemma~3 4B}, the reference baseline recorded with the training bundle,
+a 4-bit quantized Gemma~3 4B served by Ollama~\cite{ollama} on a workstation
+over the same knowledge base, with the retrieval settings of the time;
+(ii) \emph{base}, the untuned \gemmaFour{} served locally;
+(iii) \emph{fine-tuned}, the merged adapted model served locally; and
+(iv) \emph{hosted}, the untuned \gemmaFour{} on the ALCF inference service.
+Systems (ii)--(iv) use identical retrieval (lexical lanes and facts, public
+passages only, eight passages) and prompts. The local models decode greedily;
+the hosted model samples at temperature 0.1.
+
+\paragraph{Metrics.} Deterministic citation metrics: the fraction of answers
+that cite at least one passage, that cite only passages present in the
+context, and that cite a passage from the expected paper (computed over the
+questions for which such a passage was retrieved). Correctness is graded by a
+judge model given the question, the reference answer, the evidence quote and
+the answer, with the rubric CORRECT (all key facts of the reference, nothing
+contradicting it), PARTIAL (some key facts, nothing contradicting) and WRONG
+(contradiction, missing key facts, or a claim that the information is
+unavailable when the reference answers it). The judge is gpt-oss-120b~\cite{gptoss}
+on the ALCF inference service, at temperature zero, which is not a model
+family under test; we report the alternative judges in \cref{sec:judges}.
+
+\paragraph{Statistics.} We report accuracy (fraction CORRECT) with
+percentile bootstrap intervals over questions~\cite{efron1993bootstrap}
+(10,000 resamples), and compare base and fine-tuned models with a paired sign
+test over questions whose verdict differs, and with a paired bootstrap of the
+mean score difference (CORRECT$=1$, PARTIAL$=\tfrac12$, WRONG$=0$).
+
+% ================================================================== results
+\section{Results}
+\label{sec:results}
+
+\subsection{Training dynamics}
+
+Training took 8,858\,s (2\,h\,28\,min) for 606 steps including seven
+evaluations of the monitoring split, at 1.09 training sequences per second and
+15.4\,M processed tokens; merging took five minutes and the whole job 2\,h\,47\,min.
+\Cref{fig:loss} shows the losses. The training loss falls from 0.52 to 0.08
+within the first 20 steps, as the model learns the answer format, and then
+decays slowly from about 0.05 to 0.01--0.03; mean token accuracy on answer tokens exceeds
+0.99. The monitoring loss is lowest after one epoch (0.0404) and rises slightly
+in the second (0.0412 at the end), a mild sign of over-fitting that is small in
+absolute terms but suggests that one epoch would suffice.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.62\linewidth, height=5.4cm,
+  xlabel={epoch}, ylabel={loss (answer tokens)},
+  ymode=log, xmin=0, xmax=2.02, ymin=0.007, ymax=0.7,
+  legend style={font=\footnotesize, at={(0.98,0.98)}, anchor=north east},
+  grid=major, grid style={gray!20}, tick label style={font=\footnotesize}]
+\addplot[cTrain, thick, mark=none] table[x=epoch, y=loss] {data/train_loss.dat};
+\addlegendentry{training (per 10 steps)}
+\addplot[cEval, thick, mark=*, mark size=1.6pt] table[x=epoch, y=loss] {data/eval_loss.dat};
+\addlegendentry{monitoring split (254 ex.)}
+\end{axis}
+\end{tikzpicture}
+\caption{Loss during fine-tuning of \gemmaFour{}. The monitoring loss reaches
+its minimum after the first epoch and rises slightly afterwards.}
+\label{fig:loss}
+\end{figure}
+
+\subsection{Main comparison}
+
+\Cref{tab:main,fig:verdicts} give the results. All four systems answer about
+two thirds of the questions correctly. The fine-tuned model answers 29
+questions correctly, two more than its base and than the Gemma~3 baseline, and
+the hosted deployment of the base weights answers 30. The bootstrap intervals
+of all four systems overlap widely: with 43 questions, the 95\% interval on an
+accuracy near 0.65 spans about $\pm0.14$.
+
+\begin{table}[t]
+\centering
+\caption{Held-out results (43 questions, judge gpt-oss-120b). Accuracy is
+the fraction judged CORRECT with a 95\% bootstrap interval; ``score'' counts
+PARTIAL as one half. Citation columns are deterministic; ``gold'' counts
+answers citing a passage of the expected paper among the questions where one was
+retrieved. Words: median answer length.}
+\label{tab:main}
+\small
+\begin{tabular}{lcccccccc}
+\toprule
+System & C & P & W & Accuracy [95\% CI] & Score & Cites & Gold & Words \\
+\midrule
+Gemma~3 4B (Q4, Ollama) & 27 & 6 & 10 & 0.63 [0.49, 0.77] & 0.70 & 42/43 & 37/41 & 83 \\
+\gemmaFour{} base, local & 27 & 7 & 9 & 0.63 [0.49, 0.77] & 0.71 & 42/43 & 38/39 & 48 \\
+\gemmaFour{} fine-tuned, local & \textbf{29} & 5 & 9 & 0.67 [0.53, 0.81] & 0.73 & \textbf{43/43} & 37/39 & \textbf{29} \\
+\gemmaFour{} base, hosted & 30 & 6 & 7 & 0.70 [0.56, 0.84] & 0.77 & 41/43 & 38/39 & 55 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar stacked, width=0.75\linewidth, height=4.6cm, bar width=9pt,
+  xmin=0, xmax=43, xlabel={questions},
+  symbolic y coords={hosted, ft, base, g3}, ytick=data,
+  yticklabels={\gemmaFour{} hosted, \gemmaFour{} fine-tuned, \gemmaFour{} base, Gemma~3 4B},
+  y dir=reverse,
+  legend style={font=\footnotesize, at={(0.5,-0.32)}, anchor=north, legend columns=3},
+  tick label style={font=\footnotesize}, enlarge y limits=0.18]
+\addplot[fill=cCorrect, draw=none] coordinates {(30,hosted) (29,ft) (27,base) (27,g3)};
+\addplot[fill=cPartial, draw=none] coordinates {(6,hosted) (5,ft) (7,base) (6,g3)};
+\addplot[fill=cWrong, draw=none] coordinates {(7,hosted) (9,ft) (9,base) (10,g3)};
+\legend{CORRECT, PARTIAL, WRONG}
+\end{axis}
+\end{tikzpicture}
+\caption{Verdict distribution per system on the 43 held-out questions.}
+\label{fig:verdicts}
+\end{figure}
+
+\paragraph{Paired comparison of base and fine-tuned models.}
+Because both local models receive identical passages, their verdicts can be
+compared question by question (\cref{tab:transitions}). The fine-tuned model is
+better on seven questions and worse on five; 31 verdicts are unchanged. The
+paired sign test gives $p=0.77$, and the paired bootstrap interval for the
+difference in mean score is $[-0.09, +0.14]$ around $+0.02$. The adaptation
+therefore did not measurably change correctness on this test set.
+
+\begin{table}[t]
+\centering
+\caption{Verdict transitions from the base to the fine-tuned model on the same
+questions and passages.}
+\label{tab:transitions}
+\small
+\begin{tabular}{lccc|c}
+\toprule
+ & \multicolumn{3}{c|}{Fine-tuned} & \\
+Base & CORRECT & PARTIAL & WRONG & Total \\
+\midrule
+CORRECT & 24 & 1 & 2 & 27 \\
+PARTIAL & 3 & 2 & 2 & 7 \\
+WRONG & 2 & 2 & 5 & 9 \\
+\midrule
+Total & 29 & 5 & 9 & 43 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Behaviour.}
+The adaptation did change how the model answers. The fine-tuned model cites a
+passage in every answer, without the citation reminder, and every citation
+refers to a supplied passage. It never claims that the information is missing:
+three of the base model's nine wrong answers are such false abstentions,
+against none of the fine-tuned model's. Its answers are markedly shorter
+(median 29 words against 48 for the base and 83 for Gemma~3), matching the
+concise, citation-dense style of the training targets.
+
+\paragraph{Local versus hosted deployment.}
+The local and hosted deployments of the same base weights agree on 38 of 43
+verdicts. They differ in decoding (greedy versus temperature 0.1) and in
+serving stack, and the hosted model's three additional correct answers are of
+the same size as the base--fine-tuned difference, a useful calibration of what
+a difference of two or three questions means here.
+
+\subsection{Per-paper results}
+
+\Cref{tab:perpaper} breaks correct answers down by paper. Most questions about
+the single-column model, reproducibility testing and the land model are
+answered correctly by every system. The Omega paper is the hardest: its
+questions concern performance measurements (time per step, throughput per
+watt, speed-up factors across machines), and all \gemmaFour{} variants answer
+at most two of its eight questions correctly.
+
+\begin{table}[t]
+\centering
+\caption{Correct answers per held-out paper.}
+\label{tab:perpaper}
+\small
+\begin{tabular}{lccccc}
+\toprule
+Paper & Questions & Gemma~3 & Base & Fine-tuned & Hosted \\
+\midrule
+SCM & 8 & 6 & 7 & 7 & 8 \\
+FDR & 8 & 7 & 6 & 7 & 7 \\
+Omega & 8 & 3 & 1 & 2 & 1 \\
+Kokkos & 7 & 4 & 6 & 5 & 6 \\
+ELMlat & 6 & 4 & 3 & 4 & 4 \\
+I/O & 6 & 3 & 4 & 4 & 4 \\
+\midrule
+Total & 43 & 27 & 27 & 29 & 30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Retrieval coverage}
+\label{sec:coverage}
+
+Retrieval alone finds a passage of the expected paper among the top eight for
+38 of 43 questions (recall@8 $=0.88$, mean reciprocal rank 0.67,
+nDCG@8 $=0.72$). Its importance became clear by accident. An earlier
+evaluation used a knowledge base built on the facility from the repositories
+and documentation but without the papers. With that index, the base model
+answered 1 of 43 questions correctly (judge: Llama~3.3 70B~\cite{llama3}),
+and the dominant failure was the correct, trained behaviour of declaring that
+the passages do not contain the answer. The difference between 1 and 27
+correct answers dwarfs every model-side effect in this study: for a grounded
+assistant, what the index contains is the first-order determinant of quality.
+
+\subsection{Sensitivity to the judge}
+\label{sec:judges}
+
+The Gemma~3 baseline has been graded by three judges. A proprietary frontier
+model, used when the bundle was prepared, judged it 25 CORRECT, 12 PARTIAL and
+6 WRONG; Llama~3.3 70B on the ALCF service judged it 23 / 7 / 13; and
+gpt-oss-120b, used for all results above, 27 / 6 / 10. The number of correct
+answers varies by four between judges, more than any difference between
+systems under a single judge. Comparisons are therefore meaningful only under
+one judge, which is why all four systems were re-graded by the same model, and
+absolute accuracies should be read as judge-dependent.
+
+\subsection{Error analysis}
+
+We examined the nine answers of the fine-tuned model judged WRONG. None is an
+abstention, and none cites a passage that was not supplied. Three misreport a
+number present in the passages: a speed-up of 4.7$\times$ for 47$\times$,
+4.3\,s for 0.18\,s per time step, and a throughput-per-watt factor of about 20
+for 5.25. Four contradict a stated fact: that the single-column model shares
+the dynamical core of the full model, that a Fortran interface requires
+rewriting code in C++, the direction of an inequality between two fluxes, and
+the model resolution on which a test was run. One answers a neighbouring
+question from a related passage (a Rayleigh damping coefficient instead of a
+bottom drag coefficient), and one omits the key facts of the reference.
+Quantities are prominent in the errors of every system: the judge's
+explanation of a WRONG verdict involves a numerical value for four of nine
+answers of the base model, five of seven of the hosted model and six of ten of
+Gemma~3. Exact reading of values and of qualifiers in the passages, rather than
+retrieval or citation, is the main residual weakness of small models on this
+task.
+
+% ================================================================== discussion
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{What fine-tuning bought.}
+RAFT-style adaptation made the small model a more dependable component: it
+cites consistently without a second request, does not refuse when evidence is
+present, and produces short answers that are easy to check against the cited
+passages. These are properties users notice and that reduce serving cost.
+They did not translate into a measurable gain in correctness on held-out
+literature. This is consistent with the view that fine-tuning shapes behaviour
+while retrieval supplies knowledge~\cite{ovadia2024finetuning}, and with the
+fact that the base model is already a competent reader of passages.
+
+\paragraph{Why correctness did not move.}
+We see three reasons. First, the training mixture is dominated by
+configuration facts (91\%), whose answers are short identifiers and values
+copied from one passage, whereas the evaluation asks about scientific prose;
+only 214 training examples come from papers. Second, the training prompt and
+the serving prompt differ: training examples use a short instruction, three or
+four passages and, for teacher examples, no passage title, whereas serving uses
+a longer instruction, eight passages and a \emph{title $|$ citation} header
+for every passage. The adapted
+behaviours transferred (citation, conciseness), but the distribution shift may
+limit finer gains. Third, the dominant errors are numerical, a skill the
+training targets exercise only through copying identifiers.
+
+\paragraph{Implications for practice.}
+For grounded assistants over scientific codes we draw four lessons. (1) Invest
+first in coverage of the index: including the literature changed correctness
+by an order of magnitude, while the model change was within noise. (2) Make the
+training prompt identical to the serving prompt, and weight the training
+mixture toward the kinds of questions users ask. (3) Grade under a single,
+independent judge, report paired statistics, and expect differences of two or
+three questions on a test of this size to be noise. (4) Keep access control in
+the retriever, so that the same assistant can serve public users through
+hosted models and entitled users with internal material, without separate
+indexes.
+
+\paragraph{Limitations.}
+The test set is small (43 questions from six papers) and written by the same
+teacher that wrote the training examples, which may favour its style. We
+trained once, with one seed and one configuration. Correctness is judged by a
+model, not by domain experts, and the judge sensitivity in \cref{sec:judges}
+shows that absolute numbers carry a few questions of uncertainty. The Gemma~3
+baseline was recorded under a different serving stack and quantization. The
+agentic, tool-calling mode of the assistant and the fact-lookup questions that
+dominate the training set are not evaluated here.
+
+% ================================================================== conclusion
+\section{Conclusion}
+\label{sec:conclusion}
+
+We built a citation-grounded assistant for the E3SM and MOAB software
+ecosystem around a small open model, adapted it with retrieval-augmented
+fine-tuning on a single GPU of a leadership computing facility in under three
+hours, and evaluated it on literature held out of training with local and
+hosted deployments and an independent judge. The adapted model is a better
+grounded assistant in behaviour, always citing, never wrongly abstaining and
+answering concisely, at the same correctness as its base. Correctness is
+governed by what the retriever can supply and by fidelity to numbers in the
+passages. Our next steps follow directly: align the training and serving
+prompts, rebalance the training mixture toward prose and quantitative
+questions, train for one epoch, and enlarge the held-out set with
+expert-written questions so that differences of a few percent become
+measurable.
+
+% ================================================================== back matter
+\section*{Acknowledgments}
+This research used resources of the Argonne Leadership Computing Facility, a
+U.S.\ Department of Energy (DOE) Office of Science user facility at Argonne
+National Laboratory, supported under Contract DE-AC02-06CH11357, including the
+Sophia system and the ALCF inference service.
+
+\section*{Data and Code Availability}
+The assistant, the training-data builders, the fine-tuning and evaluation
+scripts and the batch jobs used here are in the project repository. The
+training examples derive only from openly licensed sources. The evaluation
+knowledge base contains internal project pages and copyrighted text and is not
+redistributed.
+
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\end{document}
