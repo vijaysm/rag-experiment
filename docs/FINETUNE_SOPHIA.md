@@ -53,7 +53,8 @@ Two changes to `train_lora.py` were needed (both copies):
   8B-parameter model fit on one A100.
 
 The bundle's `./run.sh check` therefore reports `repo/finetune/train_lora.py`
-as changed; that is expected. (`check` also calls `shasum`, missing on Linux:
+as changed; that is expected, as is `tools/judge_answers.py` (retries for hosted
+judges, `JUDGE_MAX_TOKENS`; copy in `scripts/sophia_ft/judge_answers.py`). (`check` also calls `shasum`, missing on Linux:
 use `sha256sum -c SHA256SUMS`.)
 
 ## One-time setup
@@ -189,7 +190,7 @@ paper-less index are kept in `work/nopapers/`.
 | `eval_ft.pbs` quick test (base, 2 questions) | 210830 | passed in 7 min: server up, 2 answers written (`work/test-q2/`), judge skipped (no token) |
 | `eval_ft.pbs` base vs fine-tune, Sophia index (no papers) | 210832, 210982, 210984 | 210832 hit the 3 h walltime (vector search took 20-90 s per query, since fixed); the fine-tune half was rerun. Invalid comparison: the index lacks the papers (`work/nopapers/`) |
 | `eval_ft.pbs` base vs fine-tune, bundle index | 211068 | done in 28 min. Cites a passage holding the answer: base 38/39, ft 37/39; cites anything: base 42/43, ft 43/43. Mean answer length 96 (base) vs 50 (ft) tokens. Not judged yet (no token) |
-| `alcf_baseline.pbs` | 2026-12-05 | first run failed (expired token, all answers HTTP 401); rerun answered with gemma-4-E4B (judge step failed, judged afterwards with `run.sh`); gemma-3-27b not run yet |
+| `alcf_baseline.pbs` | 2026-12-05 | first run failed (expired token, all answers HTTP 401); rerun answered with gemma-4-E4B (judge step failed, judged afterwards with `scripts/sophia_ft/judge_all.sh`); gemma-3-27b not run yet |
 
 Training: train loss 0.044 (mean over both epochs; ~0.01-0.03 at the end),
 token accuracy 0.99. Held-out eval loss by epoch:
@@ -229,6 +230,7 @@ graded by it; 43 held-out paper questions, bundle index, public passages, BM25.
 * Local base and hosted Gemma 4 E4B (same weights, greedy vs the service's
   sampling) agree on 38 of 43 questions; the 3-correct gap is serving noise.
 
-Re-judge with: `KB_JUDGE_MODEL=openai/gpt-oss-120b bash run.sh` (the helper in
-`E3SM-RAG-integrate/run.sh` is local, not committed); verdicts in
+Re-judge with: `KB_JUDGE_MODEL=openai/gpt-oss-120b bash scripts/sophia_ft/judge_all.sh`
+(any directory; it judges every answer set without verdicts and the bundle
+baseline); verdicts in
 `work/judge-*-by-gpt-oss-120b.jsonl`.
