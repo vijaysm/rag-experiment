@@ -28,7 +28,9 @@ WORK=$BUNDLE/work
 MODELS=${MODELS:-"base=google/gemma-4-E4B-it ft=$WORK/merged"}
 QUESTIONS=${QUESTIONS:-$BUNDLE/repo/eval/teacher_heldout.yaml}
 [[ $QUESTIONS == /* ]] || QUESTIONS=$BUNDLE/$QUESTIONS
-PORT=${PORT:-8000}
+# by-gpu jobs share nodes: a fixed port could be another job's server (its health check would
+# pass and the wrong model would answer), so pick a free port.
+PORT=${PORT:-$(python3 -c "import socket; s=socket.socket(); s.bind(('', 0)); print(s.getsockname()[1])")}
 qset=$(basename "$QUESTIONS" .yaml)
 sfx=$([[ $qset == teacher_heldout ]] || echo "@$qset")
 

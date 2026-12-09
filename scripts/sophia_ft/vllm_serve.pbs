@@ -1,0 +1,51 @@
+#!/bin/bash
+# Serve the fine-tuned Gemma 4 E4B (or any Hugging Face model directory) with vLLM on one
+# Sophia GPU, as an OpenAI-compatible endpoint for kb chat / kb ask (all modes).
+#   qsub vllm_serve.pbs                                          # work/merged as "gemma4-moab"
+#   qsub -v MODEL=google/gemma-4-E4B-it,NAME=gemma4-base vllm_serve.pbs
+# The log (work/vllm_serve.log) prints the node, port and the commands to reach it. The server
+# answers only requests carrying the key in ~/.config/kb/vllm.key (made on first use, mode 600),
+# so other users on the node cannot use it. Stop it with qdel <job id>.
+#PBS -N ft-vllm
+#PBS -q by-gpu
+#PBS -l select=1:system=sophia:ngpus=1
+#PBS -l walltime=04:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -j oe
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19/work/vllm_serve.log
+
+set -euo pipefail
+BUNDLE=/lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19
+VLLM_ENV=${VLLM_ENV:-/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/vllm-env}
+MODEL=${MODEL:-$BUNDLE/work/merged}
+NAME=${NAME:-gemma4-moab}
+# by-gpu jobs share nodes, so a fixed port can be taken (e.g. by eval_ft.pbs on 8000): pick a free one.
+PORT=${PORT:-$(python3 -c "import socket; s=socket.socket(); s.bind(('', 0)); print(s.getsockname()[1])")}
+MAX_LEN=${MAX_LEN:-32768}
+TOOL_PARSER=${TOOL_PARSER:-gemma4}   # tool calls, for kb ask --mode single|multi; TOOL_PARSER= disables
+
+export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache HF_HUB_OFFLINE=1
+KEY_FILE=$HOME/.config/kb/vllm.key
+if [ ! -s "$KEY_FILE" ]; then
+    mkdir -p "$(dirname "$KEY_FILE")"
+    (umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" > "$KEY_FILE")
+fi
+export VLLM_API_KEY=$(cat "$KEY_FILE")   # vllm reads it from the environment: not on the command line
+
+node=$(hostname -f)
+cat <<EOF
+=== $NAME ($MODEL) on $node:$PORT, job $PBS_JOBID, $(date)
+From a Sophia login node:
+  export no_proxy=\${no_proxy:+\$no_proxy,}$node; export NO_PROXY=\$no_proxy   # if your shell sets a proxy
+  export KB_LLM_URL=http://$node:$PORT/v1 KB_LLM_MODEL=$NAME KB_LLM_API_KEY=\$(cat ~/.config/kb/vllm.key)
+  kb --db $BUNDLE/work/kb-eval.sqlite chat
+From your laptop, tunnel first, then use the local URL and the same key:
+  ssh -N -L 8000:$node:$PORT <you>@sophia.alcf.anl.gov      # then http://localhost:8000/v1
+EOF
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+
+args=(--served-model-name "$NAME" --host 0.0.0.0 --port "$PORT" --max-model-len "$MAX_LEN"
+      --gpu-memory-utilization 0.90)
+[ -n "$TOOL_PARSER" ] && args+=(--enable-auto-tool-choice --tool-call-parser "$TOOL_PARSER")
+exec "$VLLM_ENV/bin/vllm" serve "$MODEL" "${args[@]}"

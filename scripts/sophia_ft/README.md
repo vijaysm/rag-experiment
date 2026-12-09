@@ -8,9 +8,11 @@ Copy them there (or edit `BUNDLE`) and submit from that folder:
 | --- | --- |
 | `judge_all.sh` | judge every answer set (and the bundle baseline) with the ALCF judge; `KB_JUDGE_MODEL` picks the judge |
 | `judge_answers.py` | copy of the bundle's `tools/judge_answers.py` with retries and `JUDGE_MAX_TOKENS` |
+| `merge_lora.py` | copy of the bundle's `tools/merge_lora.py`; copies the base model's processor configs, which vLLM needs for Gemma 4 |
 | `sophia_ft.pbs` | `run.sh` stages: pilot, train (LoRA), merge; optional ALCF judge |
 | `eval_ft.pbs` | serve base and fine-tune with `finetune/serve_hf.py`, `kb eval --answers`, ALCF judge |
 | `ask_ft.pbs` | ask the fine-tune (or base) your own questions from a text file, answers to `work/ask-<tag>.md` |
+| `vllm_serve.pbs` | serve the fine-tune with vLLM (key-protected) for `kb chat` / `kb ask`; the log prints how to connect |
 | `alcf_baseline.pbs` | hosted models on the ALCF inference service answer the same questions, then the judge |
 
 The full walkthrough, settings and results: [docs/FINETUNE_SOPHIA.md](../../docs/FINETUNE_SOPHIA.md).

@@ -22,7 +22,9 @@ WORK=$BUNDLE/work
 MODEL=${MODEL:-$WORK/merged}
 TAG=${TAG:-ft}
 K=${K:-8}
-PORT=${PORT:-8000}
+# by-gpu jobs share nodes: a fixed port could be another job's server (its health check would
+# pass and the wrong model would answer), so pick a free port.
+PORT=${PORT:-$(python3 -c "import socket; s=socket.socket(); s.bind(('', 0)); print(s.getsockname()[1])")}
 : "${QFILE:?pass QFILE=/absolute/path/to/questions.txt}"
 OUT=$WORK/ask-$TAG.md
 

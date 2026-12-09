@@ -155,6 +155,29 @@ qsub -v QUESTIONS=$KB_REPO/eval/moab_seed.yaml eval_ft.pbs   # -> work/answers-l
 bash $KB_REPO/scripts/sophia_ft/judge_all.sh                 # grades @moab_seed sets against moab_seed.yaml
 ```
 
+To have a conversation with it, serve it with vLLM and use `kb chat`:
+
+```bash
+qsub vllm_serve.pbs                  # one GPU, 4 h; work/vllm_serve.log prints the node, port and these commands
+export no_proxy=$no_proxy,<node>     # only if your shell sets a proxy
+export KB_LLM_URL=http://<node>:<port>/v1 KB_LLM_MODEL=gemma4-moab KB_LLM_API_KEY=$(cat ~/.config/kb/vllm.key)
+kb --db $BUNDLE/work/kb-eval.sqlite chat
+```
+
+vLLM runs in its own env (`E3SM-RAG/vllm-env`, Python 3.13; the project env's
+Python 3.15 has no vLLM wheels). The server only accepts requests that carry the
+key in `~/.config/kb/vllm.key`. The port is chosen free at start, because `by-gpu`
+jobs share nodes. From a laptop, open `ssh -N -L 8000:<node>:<port>`
+to a Sophia login node and use `http://localhost:8000/v1`. vLLM also supports
+tool calls, so `kb ask --mode single|multi` works against it. Whether the
+fine-tune still makes good tool calls is untested: it was trained only on the
+retrieve-then-answer format. `kb chat` and `--mode rag` use that format.
+
+To run it in Ollama on a Mac instead, copy `work/merged` over and import it with
+`ollama create` (Modelfile `FROM <dir>`, with the base Gemma 4 template). Keep the
+model private: it was trained on paper text that is not ours to redistribute, so
+don't push it to a model hub.
+
 For an interactive session, open a terminal with a TTY (`ssh -t`) and follow
 `GPU_ACCESS.md` (`qsub -I`). Then start `finetune/serve_hf.py --model work/merged
 --name ft &` and use `KB_LLM_PROVIDER=chat KB_LLM_URL=http://localhost:8000/v1
