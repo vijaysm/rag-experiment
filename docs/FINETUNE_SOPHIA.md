@@ -155,35 +155,78 @@ qsub -v QUESTIONS=$KB_REPO/eval/moab_seed.yaml eval_ft.pbs   # -> work/answers-l
 bash $KB_REPO/scripts/sophia_ft/judge_all.sh                 # grades @moab_seed sets against moab_seed.yaml
 ```
 
-To have a conversation with it, serve it with vLLM and use `kb chat`:
+### 5. Chat with the fine-tune: `vllm_server.sh` and `kb_chat.sh`
+
+Two scripts split the work. `vllm_server.sh` serves the model with vLLM on a
+compute node. `kb_chat.sh` talks to it from any node, login or compute, with
+retrieval from the bundle index on every message (`kb chat`). The server writes
+its address to `~/.config/kb/vllm-<name>.env`, and the home directory is shared
+by all nodes, so the client finds the server on its own. Nothing needs copying.
+
+**Server, option A: on an interactive GPU node.** Open a terminal with a TTY
+(`ssh -t`) and follow `GPU_ACCESS.md` (`qsub -I`), then:
 
 ```bash
-qsub vllm_serve.pbs                  # one GPU, 4 h; work/vllm_serve.log prints the node, port and these commands
-export no_proxy=$no_proxy,<node>     # only if your shell sets a proxy
-export KB_LLM_URL=http://<node>:<port>/v1 KB_LLM_MODEL=gemma4-moab KB_LLM_API_KEY=$(cat ~/.config/kb/vllm.key)
-kb --db $BUNDLE/work/kb-eval.sqlite chat
+S=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate/scripts/sophia_ft
+$S/vllm_server.sh            # starts in the background, waits until it answers (about 4 min), returns
+$S/vllm_server.sh --status   # where it runs and whether it answers
+$S/vllm_server.sh --stop     # on the same node; leaving the interactive job also stops it
 ```
 
-vLLM runs in its own env (`E3SM-RAG/vllm-env`, Python 3.13; the project env's
-Python 3.15 has no vLLM wheels). The server only accepts requests that carry the
-key in `~/.config/kb/vllm.key`. The port is chosen free at start, because `by-gpu`
-jobs share nodes. From a laptop, open `ssh -N -L 8000:<node>:<port>`
-to a Sophia login node and use `http://localhost:8000/v1`. vLLM also supports
-tool calls, so `kb ask --mode single|multi` works against it. Whether the
-fine-tune still makes good tool calls is untested: it was trained only on the
-retrieve-then-answer format. `kb chat` and `--mode rag` use that format.
+**Server, option B: a batch job.** This takes one GPU for 4 h by default and
+runs `vllm_server.sh --foreground`:
+
+```bash
+qsub vllm_serve.pbs                      # log: work/vllm_serve.log; stop with qdel <job id>
+qsub -l walltime=08:00:00 vllm_serve.pbs
+```
+
+**Client, on any node:**
+
+```bash
+$S/kb_chat.sh                                     # conversation: /sources, /reset, /quit
+$S/kb_chat.sh ask "How does iMOAB compute the coverage mesh?"   # one question
+$S/kb_chat.sh --check                             # does the server answer?
+```
+
+`kb_chat.sh` takes `kb chat` options such as `--history 6`, `--no-rewrite` and
+`-k 12`. It checks the server first and says what is wrong: none started, still
+loading, stopped, or a wrong key. `KB_ACL_GROUPS` (default `public`) chooses the
+passages, and `KB_DB` the index.
+
+To compare models side by side, give each server its own name. For example, run
+`vllm_server.sh --name gemma4-base --model google/gemma-4-E4B-it` on one node.
+Then use `kb_chat.sh --name gemma4-base`, while `kb_chat.sh` alone still reaches
+the fine-tune.
+
+How it works:
+
+* **vLLM env.** vLLM 0.35 runs in its own env, `E3SM-RAG/vllm-env` (Python 3.13).
+  The project env's Python 3.15 has no vLLM wheels.
+* **Key.** The server listens on all of the node's interfaces, but accepts only
+  requests that carry the key in `~/.config/kb/vllm.key`. The key is made on
+  first use with mode 600. Both scripts pass it through stdin or the
+  environment, never on a command line, which other users on a shared node can
+  read.
+* **Port.** The port is chosen free at start, because `by-gpu` jobs share nodes.
+* **Proxy.** `kb_chat.sh` adds the server's node to `no_proxy`. Through the
+  ALCF proxy, compute nodes are unreachable: the request fails with an HTTP 502
+  "Squid" error page.
+* **`kb` code.** `kb_chat.sh` runs the `kb` code from this checkout. The env's
+  `kb` command comes from the `E3SM-RAG` checkout, which has no `kb chat`.
+* **From a laptop.** Tunnel through a login node with
+  `ssh -N -L 8000:<node>:<port> sophia.alcf.anl.gov`. The node and port are
+  listed in the `.env` file. Then set `KB_LLM_URL=http://localhost:8000/v1`,
+  `KB_LLM_MODEL=gemma4-moab` and `KB_LLM_API_KEY` to the key.
+* **Tool calls.** vLLM supports tool calls, so `kb ask --mode single|multi`
+  also works against the server. Whether the fine-tune still makes good tool
+  calls is untested: it was trained only on the retrieve-then-answer format,
+  which `kb chat` and `--mode rag` use.
 
 To run it in Ollama on a Mac instead, copy `work/merged` over and import it with
 `ollama create` (Modelfile `FROM <dir>`, with the base Gemma 4 template). Keep the
 model private: it was trained on paper text that is not ours to redistribute, so
 don't push it to a model hub.
-
-For an interactive session, open a terminal with a TTY (`ssh -t`) and follow
-`GPU_ACCESS.md` (`qsub -I`). Then start `finetune/serve_hf.py --model work/merged
---name ft &` and use `KB_LLM_PROVIDER=chat KB_LLM_URL=http://localhost:8000/v1
-KB_LLM_MODEL=ft kb --db work/kb-eval.sqlite ask --mode rag "..."`. Only rag mode
-works, because `serve_hf.py` has no tool calls. For agent mode, serve
-`work/merged` with vLLM instead.
 
 ### Comparing
 
@@ -233,6 +276,7 @@ paper-less index are kept in `work/nopapers/`.
 | nearly every answer says the passages lack the information | the index has no papers: use the bundle's index (above) |
 | `python: No module named yaml` when judging | system Python; use `conda-e3sm-rag/bin/python` |
 | eval takes minutes per question | fixed: vector search kept the matrix on disk (now cached in memory); importing sentence-transformers from Lustre also costs ~3 min once |
+| `kb chat` fails with HTTP 502 and a Squid error page | the request went through the ALCF proxy, which cannot reach compute nodes; use `kb_chat.sh`, or add the node to `no_proxy` |
 | `qsub -I` hangs | interactive jobs need a TTY; use the batch scripts (see `GPU_ACCESS.md`) |
 
 ## Status of the first run (2026-12-02)

@@ -12,7 +12,9 @@ Copy them there (or edit `BUNDLE`) and submit from that folder:
 | `sophia_ft.pbs` | `run.sh` stages: pilot, train (LoRA), merge; optional ALCF judge |
 | `eval_ft.pbs` | serve base and fine-tune with `finetune/serve_hf.py`, `kb eval --answers`, ALCF judge |
 | `ask_ft.pbs` | ask the fine-tune (or base) your own questions from a text file, answers to `work/ask-<tag>.md` |
-| `vllm_serve.pbs` | serve the fine-tune with vLLM (key-protected) for `kb chat` / `kb ask`; the log prints how to connect |
+| `vllm_server.sh` | serve the fine-tune with vLLM on a compute node (interactive or batch); key-protected, writes `~/.config/kb/vllm-<name>.env`; `--status`, `--stop` |
+| `kb_chat.sh` | client from any node: `kb chat` (or `ask "..."`) against that server, with proxy bypass and checks |
+| `vllm_serve.pbs` | batch job that runs `vllm_server.sh --foreground` |
 | `alcf_baseline.pbs` | hosted models on the ALCF inference service answer the same questions, then the judge |
 
 The full walkthrough, settings and results: [docs/FINETUNE_SOPHIA.md](../../docs/FINETUNE_SOPHIA.md).
