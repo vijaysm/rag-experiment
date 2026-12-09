@@ -5,6 +5,9 @@
 #   qsub -W depend=afterok:<train job> eval_ft.pbs           # after sophia_ft.pbs
 #   qsub -v ALCF_AI_TOKEN eval_ft.pbs                        # judge with a token from your shell
 #   qsub -v MODELS="base=google/gemma-4-E4B-it",QUESTIONS=work/q2.yaml eval_ft.pbs   # quick test
+#   qsub -v QUESTIONS=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate/eval/moab_seed.yaml eval_ft.pbs
+#       another question set: files get "@<set>" (answers-local-ft@moab_seed.jsonl), so the
+#       held-out results are not overwritten; judge_all.sh grades them against that set.
 # Without a token (and without ~/inference_auth_token.py) the answers are kept and the judge
 # commands are printed at the end; run them later with ALCF_AI_TOKEN set.
 #PBS -N ft-eval
@@ -26,6 +29,8 @@ MODELS=${MODELS:-"base=google/gemma-4-E4B-it ft=$WORK/merged"}
 QUESTIONS=${QUESTIONS:-$BUNDLE/repo/eval/teacher_heldout.yaml}
 [[ $QUESTIONS == /* ]] || QUESTIONS=$BUNDLE/$QUESTIONS
 PORT=${PORT:-8000}
+qset=$(basename "$QUESTIONS" .yaml)
+sfx=$([[ $qset == teacher_heldout ]] || echo "@$qset")
 
 source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
 conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
@@ -38,7 +43,7 @@ if [[ $nvec != 0 && -z ${KB_EMBED_MODEL:-} ]]; then
     export KB_EMBED_MODEL=BAAI/bge-m3
 fi
 echo "index: $KB_DB  embedder: ${KB_EMBED_MODEL:-none (BM25)}"
-export KB_ACL_GROUPS=public no_proxy=localhost,127.0.0.1
+export KB_ACL_GROUPS=${KB_ACL_GROUPS:-public} no_proxy=localhost,127.0.0.1
 nvidia-smi --query-gpu=name,memory.total --format=csv
 
 server=""
@@ -56,15 +61,15 @@ for spec in $MODELS; do
     done
     KB_LLM_PROVIDER=chat KB_LLM_URL="http://localhost:$PORT/v1" KB_LLM_MODEL="$tag" \
         python -m kb_assistant.cli --db "$KB_DB" eval --answers "$QUESTIONS" \
-        --out "$WORK/answers-local-$tag.jsonl" | tee "$WORK/eval-local-$tag.txt"
+        --out "$WORK/answers-local-$tag$sfx.jsonl" | tee "$WORK/eval-local-$tag$sfx.txt"
     kill $server; wait $server 2>/dev/null || true; server=""
     answered+=("$tag")
 done
 
 judge() {
     for tag in "${answered[@]}"; do
-        python "$BUNDLE/tools/judge_answers.py" "$WORK/answers-local-$tag.jsonl" "$QUESTIONS" \
-            --out "$WORK/judge-local-$tag.jsonl"
+        python "$BUNDLE/tools/judge_answers.py" "$WORK/answers-local-$tag$sfx.jsonl" "$QUESTIONS" \
+            --out "$WORK/judge-local-$tag$sfx.jsonl"
     done
 }
 if source scripts/alcf_env.sh >/dev/null; then
@@ -73,7 +78,7 @@ if source scripts/alcf_env.sh >/dev/null; then
 else
     echo "No ALCF token: answers kept. To judge them later (login node):"
     for tag in "${answered[@]}"; do
-        echo "  export ALCF_AI_TOKEN=...; source $KB_REPO/scripts/alcf_env.sh; /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag/bin/python $BUNDLE/tools/judge_answers.py $WORK/answers-local-$tag.jsonl $QUESTIONS --out $WORK/judge-local-$tag.jsonl"
+        echo "  export ALCF_AI_TOKEN=...; source $KB_REPO/scripts/alcf_env.sh; /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag/bin/python $BUNDLE/tools/judge_answers.py $WORK/answers-local-$tag$sfx.jsonl $QUESTIONS --out $WORK/judge-local-$tag$sfx.jsonl"
     done
 fi
 echo "done $(date)"

@@ -18,9 +18,12 @@ case "$JUDGE_MODEL" in *gpt-oss*) export JUDGE_MAX_TOKENS=${JUDGE_MAX_TOKENS:-20
 sets=(work/answers-*.jsonl baseline/gemma3-4b-ollama_teacher_answers.jsonl)
 for answers in "${sets[@]}"; do
   name=$(basename "$answers" .jsonl); name=${name#answers-}
+  # answers-<tag>@<set>.jsonl came from another question set (eval_ft.pbs QUESTIONS=...).
+  refs=repo/eval/teacher_heldout.yaml
+  [[ $name == *@* ]] && refs=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate/eval/${name#*@}.yaml
   [[ $answers == baseline/* ]] && name=baseline
   out=work/judge-$name$jtag.jsonl
   if [ -s "$out" ]; then echo "=== $out exists, skipped"; continue; fi
   echo "=== judging $answers with $JUDGE_MODEL -> $out"
-  $PY tools/judge_answers.py "$answers" repo/eval/teacher_heldout.yaml --out "$out"
+  $PY tools/judge_answers.py "$answers" "$refs" --out "$out"
 done

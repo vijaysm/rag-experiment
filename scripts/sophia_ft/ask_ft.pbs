@@ -1,0 +1,55 @@
+#!/bin/bash
+# Ask the fine-tuned model your own MOAB / E3SM questions, with retrieval, on one Sophia GPU.
+# Put one question per line in a text file (blank lines and lines starting with # are skipped):
+#   qsub -v QFILE=$PWD/my_questions.txt ask_ft.pbs
+#   qsub -v QFILE=$PWD/q.txt,MODEL=google/gemma-4-E4B-it,TAG=base ask_ft.pbs   # same questions, base model
+# Answers, with the passages they cite, go to work/ask-<tag>.md. The model runs on the GPU node;
+# only public passages are retrieved unless you pass KB_ACL_GROUPS (nothing leaves Sophia).
+#PBS -N ft-ask
+#PBS -q by-gpu
+#PBS -l select=1:system=sophia:ngpus=1
+#PBS -l walltime=01:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -j oe
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19/work/ask_ft.log
+
+set -euo pipefail
+BUNDLE=/lus/grand/projects/MOAB_App/vijaysm/ft-bundle-2026-11-19/ft-bundle-2026-11-19
+KB_REPO=${KB_REPO:-/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate}
+KB_DB=${KB_DB:-$(ls $BUNDLE/work/kb-eval.sqlite 2>/dev/null || echo $KB_REPO/data/kb.sqlite)}
+WORK=$BUNDLE/work
+MODEL=${MODEL:-$WORK/merged}
+TAG=${TAG:-ft}
+K=${K:-8}
+PORT=${PORT:-8000}
+: "${QFILE:?pass QFILE=/absolute/path/to/questions.txt}"
+OUT=$WORK/ask-$TAG.md
+
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag
+cd "$KB_REPO"
+export PYTHONPATH="$KB_REPO/src" PYTHONUNBUFFERED=1
+export HF_HOME=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/data/hf_cache HF_HUB_OFFLINE=1
+nvec=$(python -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from vectors').fetchone()[0])" "$KB_DB")
+if [[ $nvec != 0 && -z ${KB_EMBED_MODEL:-} ]]; then export KB_EMBED_MODEL=BAAI/bge-m3; fi
+export KB_ACL_GROUPS=${KB_ACL_GROUPS:-public} no_proxy=localhost,127.0.0.1
+export KB_LLM_PROVIDER=chat KB_LLM_URL="http://localhost:$PORT/v1" KB_LLM_MODEL="$TAG"
+echo "model: $MODEL  index: $KB_DB  embedder: ${KB_EMBED_MODEL:-none (BM25)}  acl: $KB_ACL_GROUPS"
+
+python finetune/serve_hf.py --model "$MODEL" --name "$TAG" --port "$PORT" > "$WORK/serve-ask-$TAG.log" 2>&1 &
+server=$!
+trap 'kill $server 2>/dev/null || true' EXIT
+for _ in $(seq 1 180); do
+    curl -sf "http://localhost:$PORT/health" >/dev/null && break
+    kill -0 $server 2>/dev/null || { cat "$WORK/serve-ask-$TAG.log"; exit 1; }
+    sleep 5
+done
+
+{ echo "# $TAG ($MODEL), $(date)"; echo; } > "$OUT"
+grep -v '^\s*\(#\|$\)' "$QFILE" | while IFS= read -r q; do
+    echo "=== $q"
+    { echo "## $q"; echo; python -m kb_assistant.cli --db "$KB_DB" ask --mode rag -k "$K" "$q"; echo; } \
+        | tee -a "$OUT"
+done
+echo "answers in $OUT"

@@ -10,6 +10,7 @@ Copy them there (or edit `BUNDLE`) and submit from that folder:
 | `judge_answers.py` | copy of the bundle's `tools/judge_answers.py` with retries and `JUDGE_MAX_TOKENS` |
 | `sophia_ft.pbs` | `run.sh` stages: pilot, train (LoRA), merge; optional ALCF judge |
 | `eval_ft.pbs` | serve base and fine-tune with `finetune/serve_hf.py`, `kb eval --answers`, ALCF judge |
+| `ask_ft.pbs` | ask the fine-tune (or base) your own questions from a text file, answers to `work/ask-<tag>.md` |
 | `alcf_baseline.pbs` | hosted models on the ALCF inference service answer the same questions, then the judge |
 
 The full walkthrough, settings and results: [docs/FINETUNE_SOPHIA.md](../../docs/FINETUNE_SOPHIA.md).

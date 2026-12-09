@@ -132,6 +132,36 @@ Same questions and retrieval; the models run on the ALCF service. Outputs
 should score close to the local `base` run (same weights, different server);
 a large gap points at the serving path, not the model.
 
+### 4. Use the fine-tuned model: `ask_ft.pbs`, other question sets
+
+The fine-tune is `work/merged` (the LoRA adapter merged into Gemma 4 E4B; the
+adapter alone is `work/lora`). The local server handles one request at a time,
+so use these scripts to test the model, not to serve users.
+
+Ask your own questions (one per line in a text file). Each one is answered with
+retrieval from the bundle index and written to `work/ask-<tag>.md` with its sources:
+
+```bash
+qsub -v QFILE=$PWD/questions.txt ask_ft.pbs                                    # fine-tune
+qsub -v QFILE=$PWD/questions.txt,MODEL=google/gemma-4-E4B-it,TAG=base ask_ft.pbs  # same questions, base
+```
+
+Run the scored comparison on another question set, for example the 25 MOAB
+questions that have reference answers. The training data came from papers, so
+this tests whether the fine-tune carries over to code questions:
+
+```bash
+qsub -v QUESTIONS=$KB_REPO/eval/moab_seed.yaml eval_ft.pbs   # -> work/answers-local-{base,ft}@moab_seed.jsonl
+bash $KB_REPO/scripts/sophia_ft/judge_all.sh                 # grades @moab_seed sets against moab_seed.yaml
+```
+
+For an interactive session, open a terminal with a TTY (`ssh -t`) and follow
+`GPU_ACCESS.md` (`qsub -I`). Then start `finetune/serve_hf.py --model work/merged
+--name ft &` and use `KB_LLM_PROVIDER=chat KB_LLM_URL=http://localhost:8000/v1
+KB_LLM_MODEL=ft kb --db work/kb-eval.sqlite ask --mode rag "..."`. Only rag mode
+works, because `serve_hf.py` has no tool calls. For agent mode, serve
+`work/merged` with vLLM instead.
+
 ### Comparing
 
 The bundle's original baseline (Gemma 3 4B through Ollama, all passages):
