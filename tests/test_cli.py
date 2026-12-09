@@ -21,7 +21,7 @@ class ParserTest(unittest.TestCase):
         args = build_parser().parse_args(["lookup", "tool", "mbsize"])
         self.assertEqual((args.cmd, args.kind, args.key), ("lookup", "tool", "mbsize"))
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as err:
-            build_parser().parse_args(["chat", "x"])
+            build_parser().parse_args(["converse", "x"])
         self.assertEqual(err.exception.code, 2)
 
     def test_subcommands_and_defaults(self):

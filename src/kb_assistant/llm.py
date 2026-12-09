@@ -96,12 +96,23 @@ def chat(messages: list[dict], url: str | None = None, model: str | None = None,
         raise RuntimeError(str(e)) from e
 
 
-def generate(question: str, hits: list[Hit], domain_desc: str, **kw) -> str:
-    """The model's raw answer (with [n] citations), no source list appended."""
+def format_history(history: list[tuple[str, str]]) -> str:
+    """Earlier turns of a conversation (`kb chat`), placed before the passages so the model
+    can resolve follow-ups ("and in parallel?"); only this turn's passages may be cited."""
+    lines = [f"User: {q}\nAssistant: {a}" for q, a in history]
+    return ("Earlier in this conversation (background only; cite only the passages below):\n"
+            + "\n\n".join(lines) + "\n\n")
+
+
+def generate(question: str, hits: list[Hit], domain_desc: str, history: list[tuple[str, str]] | None = None,
+             **kw) -> str:
+    """The model's raw answer (with [n] citations), no source list appended. history holds
+    earlier (question, answer) pairs of a conversation, oldest first."""
     system = SYSTEM_PROMPT.format(domain_desc=domain_desc)
     max_toks = kw.pop("max_context_tokens", None)
     max_chars = kw.pop("max_chars", None)
-    user = f"Context:\n{format_context(hits, max_chars=max_chars, max_tokens=max_toks)}\n\nQuestion: {question}"
+    user = (format_history(history) if history else "") + \
+        f"Context:\n{format_context(hits, max_chars=max_chars, max_tokens=max_toks)}\n\nQuestion: {question}"
     if os.environ.get("KB_LLM_MERGE_SYSTEM"):
         # Some chat templates (e.g. older Gemma) reject a separate system role.
         messages = [{"role": "user", "content": f"{system}\n\n{user}"}]
@@ -137,8 +148,8 @@ def validate_citations(text: str, k: int) -> tuple[bool, list[int]]:
     return valid, cited
 
 
-def answer(question: str, hits: list[Hit], domain_desc: str, **kw) -> str:
-    text = generate(question, hits, domain_desc, **kw)
+def with_sources(text: str, hits: list[Hit]) -> str:
+    """The answer followed by the passages it cites."""
     # List only the passages the answer actually cites, so every source shown backs a claim.
     cited = sorted({n for n in citations(text) if 1 <= n <= len(hits)})
     if not cited:
@@ -146,3 +157,7 @@ def answer(question: str, hits: list[Hit], domain_desc: str, **kw) -> str:
     refs = "\n".join(f"[{n}] {hits[n - 1].chunk.cite}"
                      + (f" {hits[n - 1].chunk.url}" if hits[n - 1].chunk.url else "") for n in cited)
     return f"{text}\n\nSources:\n{refs}"
+
+
+def answer(question: str, hits: list[Hit], domain_desc: str, **kw) -> str:
+    return with_sources(generate(question, hits, domain_desc, **kw), hits)

@@ -85,6 +85,15 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--trace", help="write every model turn and tool call to this JSONL file")
     a.add_argument("--json", action="store_true", help="print the answer record as JSON")
 
+    ch = sub.add_parser("chat", help="a conversation: each message retrieves passages and is answered from them")
+    ch.add_argument("--provider", help="as for kb ask")
+    ch.add_argument("--model", help="default: KB_LLM_MODEL or the provider's default")
+    ch.add_argument("-k", type=int, default=8, help="passages retrieved per message")
+    ch.add_argument("--history", type=int, default=4, help="earlier turns kept in the prompt (default 4)")
+    ch.add_argument("--no-rewrite", action="store_true",
+                    help="search follow-ups together with the previous question instead of asking the model "
+                    "to rewrite them (one model call per message instead of two)")
+
     ea = sub.add_parser("eval-answers", help="answer eval: citation checks and a judged verdict per question")
     ea.add_argument("questions", help="YAML eval file")
     agent_options(ea)
@@ -364,6 +373,9 @@ def main(argv=None, backend=None) -> int:
     if args.cmd == "wordpress":
         return wordpress_cmd(args, domains)
 
+    if args.cmd == "chat" and not Path(args.db).exists():
+        print(f"error: no index at {args.db}; run kb fetch and kb ingest first", file=sys.stderr)
+        return 1
     store = Store(args.db)
     if args.cmd == "ingest":
         from .pipeline import ingest_domain
@@ -403,6 +415,18 @@ def main(argv=None, backend=None) -> int:
         except RuntimeError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1
+    elif args.cmd == "chat":
+        from .chat import ChatSession, repl
+        from .server import acl_from_env
+
+        try:
+            import readline  # noqa: F401  (line editing and history for input())
+        except ImportError:
+            pass
+        opts = {k: v for k, v in (("provider", args.provider), ("model", args.model)) if v}
+        return repl(ChatSession(store, description, k=args.k, embedder=embedder_from_env(), domain=scope,
+                                acl_groups=acl_from_env(), history_turns=max(args.history, 0),
+                                rewrite=not args.no_rewrite, llm_opts=opts))
     elif args.cmd == "eval":
         from .evaluate import run_eval
 

@@ -187,6 +187,18 @@ model to answer from them; `kb eval --answers FILE` scores such answers. The
 agents, the RAG path and `build_paper_corpus.py --qa` all use the model the
 settings below select, so one configuration covers every command.
 
+`kb chat` holds a conversation the same way. Each message retrieves fresh
+passages and is answered from them with citations. The last few turns go into
+the prompt as background, and the model first rewrites a follow-up ("and in
+parallel?") into a standalone search query. `/sources` shows what was retrieved,
+`/reset` forgets the conversation, `/quit` or Ctrl-D leaves. `--history N` sets
+the turns kept (default 4). `--no-rewrite` searches the previous question with
+the new message instead, which saves one model call per message.
+
+```bash
+KB_LLM_URL=http://localhost:11434/v1 KB_LLM_MODEL=gemma4-moab kb chat   # e.g. the Sophia fine-tune in Ollama
+```
+
 On ALCF machines the simplest choice is the ALCF inference service; see
 [Using the ALCF inference service](#using-the-alcf-inference-service) below.
 
@@ -448,7 +460,7 @@ scoring the fine-tune against its base with a local server
 (`finetune/serve_hf.py`, no vLLM needed), hosted baselines and the judge on the
 ALCF inference service, data handling, and the status of the first run.
 
-`KB_ACL_GROUPS` (default `public`) lists the ACL groups the server, `kb ask` (all modes) and `kb eval --answers` may return.
+`KB_ACL_GROUPS` (default `public`) lists the ACL groups the server, `kb ask` (all modes), `kb chat` and `kb eval --answers` may return.
 
 ## Layout
 
@@ -475,6 +487,7 @@ src/kb_assistant/
   agent/                     model backends (Anthropic, OpenAI, Chat Completions, ALCF), tool loop, planner/researcher/writer, answer eval
   sft.py                     tool-calling fine-tuning examples from the index and agent traces
   llm.py                     retrieve-then-answer prompt (kb ask --mode rag, kb eval --answers)
+  chat.py                    kb chat: conversation with per-turn retrieval and follow-up rewriting
 eval/*_seed.yaml             seed questions per domain (replace with real Slack/GitHub ones)
 finetune/                    RAFT dataset builders, LoRA training, notes
 scripts/                     Sophia PBS jobs; alcf_env.sh selects the ALCF inference service
