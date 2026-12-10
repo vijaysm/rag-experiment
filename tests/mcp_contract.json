@@ -1,0 +1,183 @@
+{
+ "compare_drivers": {
+  "additionalProperties": false,
+  "properties": {
+   "name": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name"
+  ],
+  "type": "object"
+ },
+ "find_imoab_calls": {
+  "additionalProperties": false,
+  "properties": {
+   "function": {
+    "type": "string"
+   },
+   "limit": {
+    "type": "integer"
+   },
+   "source": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "function"
+  ],
+  "type": "object"
+ },
+ "list_sources": {
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+ },
+ "list_tools": {
+  "additionalProperties": false,
+  "properties": {
+   "source": {
+    "type": "string"
+   }
+  },
+  "required": [],
+  "type": "object"
+ },
+ "lookup_api_doc": {
+  "additionalProperties": false,
+  "properties": {
+   "symbol": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "symbol"
+  ],
+  "type": "object"
+ },
+ "lookup_compset": {
+  "additionalProperties": false,
+  "properties": {
+   "name": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name"
+  ],
+  "type": "object"
+ },
+ "lookup_grid": {
+  "additionalProperties": false,
+  "properties": {
+   "alias": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "alias"
+  ],
+  "type": "object"
+ },
+ "lookup_imoab_function": {
+  "additionalProperties": false,
+  "properties": {
+   "name": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name"
+  ],
+  "type": "object"
+ },
+ "lookup_machine": {
+  "additionalProperties": false,
+  "properties": {
+   "name": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name"
+  ],
+  "type": "object"
+ },
+ "lookup_namelist_variable": {
+  "additionalProperties": false,
+  "properties": {
+   "component": {
+    "type": "string"
+   },
+   "name": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name"
+  ],
+  "type": "object"
+ },
+ "lookup_tool": {
+  "additionalProperties": false,
+  "properties": {
+   "name": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name"
+  ],
+  "type": "object"
+ },
+ "read_file": {
+  "additionalProperties": false,
+  "properties": {
+   "end_line": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "source": {
+    "type": "string"
+   },
+   "start_line": {
+    "type": "integer"
+   }
+  },
+  "required": [
+   "path"
+  ],
+  "type": "object"
+ },
+ "search": {
+  "additionalProperties": false,
+  "properties": {
+   "domain": {
+    "type": "string"
+   },
+   "k": {
+    "type": "integer"
+   },
+   "kind": {
+    "type": "string"
+   },
+   "query": {
+    "type": "string"
+   },
+   "rerank": {
+    "type": "boolean"
+   },
+   "source": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "query"
+  ],
+  "type": "object"
+ }
+}

@@ -21,7 +21,7 @@ from kb_assistant.server import build_tools
 from kb_assistant.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT = Path(__file__).with_name("data") / "mcp_contract.json"
+SNAPSHOT = Path(__file__).with_name("mcp_contract.json")
 
 
 def current_contract() -> dict:
@@ -39,7 +39,6 @@ class McpContractTest(unittest.TestCase):
     def test_tools_match_snapshot(self):
         contract = current_contract()
         if os.environ.get("KB_UPDATE_CONTRACT") == "1":
-            SNAPSHOT.parent.mkdir(exist_ok=True)
             SNAPSHOT.write_text(json.dumps(contract, indent=1, sort_keys=True) + "\n")
         expected = json.loads(SNAPSHOT.read_text())
         self.assertEqual(sorted(expected), sorted(contract), "tool set changed (names added, removed or renamed)")
