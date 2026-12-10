@@ -65,6 +65,12 @@ def templates(kind: str, key: str, d: dict):
                f"`{key}` ({d.get('type')}, namelist group `{d.get('group')}`): {d['desc']}")
 
 
+# Passages that may appear in training prompts: public, and not paper or wiki text, whose
+# licenses or access (internal Confluence is acl_group e3sm-internal) do not allow training.
+TRAIN_KINDS = ("doc", "config", "code")
+_TRAINABLE = f"c.kind IN {TRAIN_KINDS} AND c.acl_group = 'public'"
+
+
 def _hard_negatives(db: sqlite3.Connection, query: str, gold_path: str, gold_line: int, k: int = 10) -> list[str]:
     """Try to get BM25 hard negatives via FTS5; fallback to random."""
     try:
@@ -74,7 +80,7 @@ def _hard_negatives(db: sqlite3.Connection, query: str, gold_path: str, gold_lin
             rows = db.execute(
                 "SELECT c.title || char(10) || substr(c.text,1,1500) FROM chunks_fts "
                 "JOIN chunks c ON c.id=chunks_fts.chunk_id "
-                "WHERE chunks_fts MATCH ? AND NOT (c.path=? AND c.start_line=?) "
+                f"WHERE chunks_fts MATCH ? AND {_TRAINABLE} AND NOT (c.path=? AND c.start_line=?) "
                 "ORDER BY rank LIMIT ?", (q, gold_path, gold_line, k)).fetchall()
             if rows:
                 return [r[0] for r in rows]
@@ -102,7 +108,7 @@ def main(argv=None) -> None:
         "SELECT path, start_line, text FROM chunks WHERE kind='fact'")}
     # Distractors: a seeded sample (SQL random() would ignore --seed and change the set each run).
     ids = [r[0] for r in db.execute(
-        "SELECT rowid FROM chunks WHERE kind IN ('doc','config','code') ORDER BY rowid")]
+        f"SELECT c.rowid FROM chunks c WHERE {_TRAINABLE} ORDER BY c.rowid")]
     ids = rng.sample(ids, k=min(5000, len(ids)))
     pool = []
     for i in range(0, len(ids), 500):

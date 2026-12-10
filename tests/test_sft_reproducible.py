@@ -45,3 +45,21 @@ def test_moab_templates_use_the_extractor_fact_kinds():
         ("What does `iMOAB_RegisterApplication` do?",
          "`iMOAB_RegisterApplication`: Register an application. It is a collective operation.")]
     assert list(bsd.templates("tool_option", "x", {"desc": "d"})) == []
+
+
+def test_distractors_never_come_from_internal_or_paper_text(tmp_path):
+    db = _db(tmp_path)
+    s = Store(db)
+    secret = [Chunk(domain="e3sm", source="e3sm-confluence", kind="wiki", path="internal.md", title="Grid g1 notes",
+                    text="INTERNAL grid alias g1 atm ne4 ocn oQU240 " * 3, acl_group="e3sm-internal"),
+              Chunk(domain="e3sm", source="e3sm-confluence", kind="doc", path="internal2.md", title="Grid g1 page",
+                    text="INTERNAL grid alias g1 atm ne4 " * 3, acl_group="e3sm-internal"),
+              Chunk(domain="e3sm", source="e3sm-papers", kind="paper", path="10.1/x", title="Grid g1 paper",
+                    text="PAPERTEXT grid alias g1 atm ne4 ocn oQU240 " * 3)]
+    s.add_chunks(secret)
+    s.db.commit()
+    for flags in ([], ["--hard-negatives"]):
+        out = tmp_path / f"out{len(flags)}.jsonl"
+        bsd.main(["--db", str(db), "--out", str(out), *flags])
+        text = out.read_text()
+        assert text and "INTERNAL" not in text and "PAPERTEXT" not in text, flags
