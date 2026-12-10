@@ -12,6 +12,10 @@ Fine-tuning and retrieval do different jobs, so use both:
 On ALCF Sophia, follow [docs/FINETUNE_SOPHIA.md](../docs/FINETUNE_SOPHIA.md):
 Gemma 4 E4B (`google/gemma-4-E4B-it`) LoRA with the fine-tuning bundle, evaluated
 against its base with `serve_hf.py` and judged on the ALCF inference service.
+It is then served with vLLM for conversations (`scripts/sophia_ft/vllm_server.sh`,
+`kb_chat.sh`). When serving a merged multimodal checkpoint with vLLM, the base
+model's `processor_config.json` must be in the merged directory;
+`scripts/sophia_ft/merge_lora.py` copies it.
 `train_lora.py` puts LoRA on the language model only (`LORA_TARGETS`), so
 multimodal checkpoints (Gemma 3, Gemma 4) train without touching their vision or
 audio towers, and uses gradient checkpointing.

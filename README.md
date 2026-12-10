@@ -459,6 +459,10 @@ Gemma 4 E4B LoRA training with the fine-tuning bundle (`scripts/sophia_ft/`),
 scoring the fine-tune against its base with a local server
 (`finetune/serve_hf.py`, no vLLM needed), hosted baselines and the judge on the
 ALCF inference service, data handling, and the status of the first run.
+It also covers chatting with the fine-tune: `scripts/sophia_ft/vllm_server.sh`
+serves it with vLLM on a GPU node, and `scripts/sophia_ft/kb_chat.sh` runs
+`kb chat` against that server from any login or compute node. The results and the
+lessons are written up as a manuscript in `paper/`.
 
 `KB_ACL_GROUPS` (default `public`) lists the ACL groups the server, `kb ask` (all modes), `kb chat` and `kb eval --answers` may return.
 

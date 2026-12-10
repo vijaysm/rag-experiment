@@ -2,7 +2,8 @@
 
 How the E3SM/MOAB answer model is fine-tuned on ALCF Sophia, evaluated against
 its untuned base and against hosted models, and judged with the ALCF inference
-service. Status and numbers of the first run are at the end.
+service, and then served for conversations (`kb chat`). Status and numbers
+of the first run, and the plan for the next one, are at the end.
 
 ```
  training data (fine-tuning bundle)          retrieval index (data/kb.sqlite)
@@ -22,6 +23,8 @@ service. Status and numbers of the first run are at the end.
 | Job scripts | bundle folder; copies in `scripts/sophia_ft/` | `sophia_ft.pbs` (train), `eval_ft.pbs` (local eval + judge), `alcf_baseline.pbs` (hosted baselines) |
 | Trainer | `finetune/train_lora.py` (the bundle runs its own copy in `repo/`) | LoRA SFT with TRL, loss on the answer only |
 | Local server | `finetune/serve_hf.py` | OpenAI-compatible `/v1/chat/completions` over `transformers`, for scoring a model without vLLM |
+| Interactive serving | `scripts/sophia_ft/vllm_server.sh` (GPU node), `kb_chat.sh` (any node); vLLM env `E3SM-RAG/vllm-env` | the fine-tune behind a key-protected vLLM endpoint; `kb chat` conversations with retrieval (section 5) |
+| Manuscript | `paper/` | the method, the Sophia implementation and the results, in LaTeX |
 | Code for evals | this branch (`integrate/moab-focus`), checked out at `/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-integrate` | ALCF provider, ACL filtering of passages sent to models |
 | Index for evals | bundle `work/kb-eval.sqlite` (mode 600) | a copy of the Mac's `rag-pr5/data/kb.sqlite` (bundle `kb.sqlite`, 86,823 chunks, no vectors), upgraded by this branch. It holds the papers the held-out questions are about (`e3sm-papers`, `moab-papers`, ACL `public`) and internal Confluence (`e3sm-internal`, never sent: `KB_ACL_GROUPS=public`). Both jobs use it when present, else `E3SM-RAG-integrate/data/kb.sqlite` |
 | Conda env | `/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG/conda-e3sm-rag` | torch + CUDA, transformers 5.22, peft, trl; has the `hf` CLI (`conda-e3sm-rag/bin/hf`, not on `PATH` by default) |
@@ -277,6 +280,11 @@ paper-less index are kept in `work/nopapers/`.
 | `python: No module named yaml` when judging | system Python; use `conda-e3sm-rag/bin/python` |
 | eval takes minutes per question | fixed: vector search kept the matrix on disk (now cached in memory); importing sentence-transformers from Lustre also costs ~3 min once |
 | `kb chat` fails with HTTP 502 and a Squid error page | the request went through the ALCF proxy, which cannot reach compute nodes; use `kb_chat.sh`, or add the node to `no_proxy` |
+| vLLM: `Can't load feature extractor for .../work/merged` | the merged model lacks `processor_config.json`; copy it from the base snapshot, or re-merge with the current `merge_lora.py` |
+| vLLM: `OSError: [Errno 98] Address already in use` | another job on the shared node holds the port; `vllm_server.sh` picks a free port unless `--port` is given |
+| `kb_chat.sh: no answer from ... HTTP 000` | the server is still loading (about 4 min), or its job ended; `vllm_server.sh --status`, `qstat`, `work/vllm-<name>.log` |
+| `kb: error: no domain configs found in config/domains` | `kb` was run outside a checkout; `kb_chat.sh` changes to the repo directory itself |
+| vLLM log: `Found ulimit of 16384 ...`, `Encoder cache ... video embeddings` | harmless |
 | `qsub -I` hangs | interactive jobs need a TTY; use the batch scripts (see `GPU_ACCESS.md`) |
 
 ## Status of the first run (2026-12-02)
@@ -287,6 +295,8 @@ paper-less index are kept in `work/nopapers/`.
 | `eval_ft.pbs` quick test (base, 2 questions) | 210830 | passed in 7 min: server up, 2 answers written (`work/test-q2/`), judge skipped (no token) |
 | `eval_ft.pbs` base vs fine-tune, Sophia index (no papers) | 210832, 210982, 210984 | 210832 hit the 3 h walltime (vector search took 20-90 s per query, since fixed); the fine-tune half was rerun. Invalid comparison: the index lacks the papers (`work/nopapers/`) |
 | `eval_ft.pbs` base vs fine-tune, bundle index | 211068 | done in 28 min. Cites a passage holding the answer: base 38/39, ft 37/39; cites anything: base 42/43, ft 43/43. Mean answer length 96 (base) vs 50 (ft) tokens. Not judged yet (no token) |
+| `eval_ft.pbs` base vs fine-tune on `eval/moab_seed.yaml` | 212448 | done (2026-12-09); see "MOAB source-code questions" below. Not judged yet (no token in the job) |
+| `vllm_serve.pbs` / `vllm_server.sh` tests | 212458-212510 | port clash, missing processor file, then working; client tested from a login node and a compute node |
 | `alcf_baseline.pbs` | 2026-12-05 | first run failed (expired token, all answers HTTP 401); rerun answered with gemma-4-E4B (judge step failed, judged afterwards with `scripts/sophia_ft/judge_all.sh`); gemma-3-27b not run yet |
 
 Training: train loss 0.044 (mean over both epochs; ~0.01-0.03 at the end),
@@ -299,8 +309,13 @@ token accuracy 0.99. Held-out eval loss by epoch:
 Eval loss is lowest after one epoch and rises slightly in the second (mild
 overfitting, small in absolute terms). The merged model is from the final
 step; if the answer eval favours less fitting, retrain with `EPOCHS=1` or merge
-`work/lora/checkpoint-400`. The merge log line "no processor copied" is
-harmless: text serving needs only the tokenizer.
+`work/lora/checkpoint-400`. The merge log line "no processor copied" was
+*not* harmless. `serve_hf.py` needs only the tokenizer, but vLLM loads Gemma 4
+as a multimodal model and fails without `processor_config.json` ("Can't load
+feature extractor"). The merge skipped that file because `AutoProcessor` needs
+Pillow and torchvision, which the env lacks. The file was copied into
+`work/merged` by hand on 2026-12-09, and `merge_lora.py` now copies the
+processor files directly.
 
 To judge 210832's answers, on a login node with a token:
 `export ALCF_AI_TOKEN=...; source scripts/alcf_env.sh`, then the
@@ -331,3 +346,75 @@ Re-judge with: `KB_JUDGE_MODEL=openai/gpt-oss-120b bash scripts/sophia_ft/judge_
 (any directory; it judges every answer set without verdicts and the bundle
 baseline); verdicts in
 `work/judge-*-by-gpt-oss-120b.jsonl`.
+
+### MOAB source-code questions (2026-12-09)
+
+32 questions from `eval/moab_seed.yaml` (25 with reference answers), job
+212448, same index and retrieval as above (public passages, BM25, 8 passages).
+Deterministic metrics; judging with gpt-oss-120b is pending (run `judge_all.sh`,
+which grades the `@moab_seed` sets against `eval/moab_seed.yaml`).
+
+| | base | ft |
+| --- | --- | --- |
+| cites a passage | 28/32 | 31/32 |
+| all citations valid | 28/32 | 31/32 |
+| cites a passage from an expected file (when one was retrieved) | 16/16 | 13/16 |
+| median answer length (words) | 90 | 29 |
+
+The fine-tune's 3 "misses" cite another passage with the same content
+(`iMOAB.cpp` instead of `iMOAB.h`, website pages instead of `tools/docs`).
+Its answers are correct on inspection.
+
+An expected file reached the context for only 16 of 32 questions:
+
+| Category | Questions | Expected file in context |
+| --- | --- | --- |
+| tools | 8 | 8 |
+| iMOAB (api + imoab) | 7 | 5 |
+| mbtempest | 4 | 3 |
+| coupler (driver-moab Fortran) | 5 | 0 |
+| mct_vs_moab | 4 | 0 |
+| tempestremap | 3 | 0 |
+| examples | 1 | 0 |
+
+Two causes, both in the index, not the model:
+
+* **Missing sources.** `mct` and `tempestremap` are configured in
+  `config/domains/moab.yaml` but have 0 chunks in the bundle index.
+* **Prose outranks code.** `driver-moab` is indexed (1,665 chunks), but for the
+  5 coupler questions 30 of the 40 retrieved passages came from the GMD 2020
+  MOAB-E3SM paper and 1 from `driver-moab`. BM25 matches natural-language
+  questions to prose about the coupler, not to Fortran. The bundle index has no
+  dense vectors.
+
+## Next round: more corpus, better fine-tuning
+
+The first run's lessons, in order of expected payoff. The manuscript
+(`paper/`) gives the evidence for each.
+
+1. **Corpus coverage (index, not model).**
+   * Ingest `mct` and `tempestremap` (configured, never ingested here).
+   * Build dense vectors (bge-m3) for the evaluation index, so that code is
+     reachable from natural-language questions.
+   * Index a generated natural-language summary for each routine, next to its
+     code.
+   * Re-run `kb eval eval/moab_seed.yaml` and the held-out retrieval eval after
+     each change.
+2. **Training contexts from the serving retriever.** Build RAFT contexts from
+   the real top-8 for each question, misses included, with the serving prompt:
+   its instruction, its `title | citation` headers and 8 passages. The first
+   run used random distractors, 3-4 passages and a shorter instruction.
+3. **Mixture.** 91% of the first set was templated configuration facts, and
+   only 214 examples came from papers. Add questions about prose, code
+   (iMOAB, tools, coupler) and numbers. Keep internal Confluence out of
+   training.
+4. **Keep the facts.** Teach answers that state the key numbers and names
+   verbatim, since misread numbers are the main error. Drop teacher answers
+   that omit them.
+5. **One epoch**, or keep the best checkpoint: eval loss was lowest at epoch
+   0.99.
+6. **A bigger held-out set.** 300+ questions across papers, code and docs; with
+   43 questions, ±2 correct is noise.
+7. **Re-merge with the current `merge_lora.py`**, then evaluate with
+   `eval_ft.pbs` on both question sets, judge with `judge_all.sh`, and chat with
+   `vllm_server.sh` + `kb_chat.sh`.

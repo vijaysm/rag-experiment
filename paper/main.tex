@@ -75,6 +75,14 @@ size (paired sign test $p=0.77$). Two findings dominate the error budget
 instead: without the relevant papers in the index, the same model answers 1 of
 43 questions correctly, and the remaining errors are mostly misread numbers and
 contradicted details of the passages.
+We further deploy the adapted model as an access-controlled vLLM endpoint on a
+compute node that supports multi-turn, retrieval-grounded conversation from
+any node of the system. On 32 questions about the MOAB, coupler and remapping
+source code, the adapted model again cites more consistently and answers
+three times more briefly. Here too coverage dominates: a passage from an
+expected file reaches the model's context for only half of the questions,
+because two coupling libraries are missing from the index and lexical
+scoring rarely matches natural-language questions to Fortran routines.
 We report the full methodology, the facility-scale implementation, and the
 lessons that matter for deploying grounded assistants for scientific codes.
 \end{abstract}
@@ -133,7 +141,11 @@ and evaluated on the Sophia system of the Argonne Leadership Computing Facility
   \item A controlled evaluation of the base and adapted models, a hosted
         deployment of the same weights and an independent baseline, with
         paired statistics, a retrieval-coverage ablation, an analysis of judge
-        sensitivity and an error analysis (\cref{sec:setup,sec:results}).
+        sensitivity and an error analysis (\cref{sec:setup,sec:results}),
+        extended to questions about the source code (\cref{sec:code}).
+  \item An access-controlled deployment of the adapted model on shared GPU
+        nodes, with a conversational mode that keeps every turn in the
+        single-turn format the model was trained on (\cref{sec:deploy}).
 \end{enumerate}
 The central result is sobering and, we argue, useful: fine-tuning made the
 small model a better-behaved grounded assistant (it always cites, never
@@ -595,6 +607,98 @@ grading are repeatable without re-running retrieval or generation.
 \end{algorithmic}
 \end{algorithm}
 
+\subsection{Interactive deployment and conversational retrieval}
+\label{sec:deploy}
+
+For interactive use, the merged model is served by vLLM~\cite{kwon2023vllm}
+(version 0.35) on one A100 of a compute node, either inside an interactive
+allocation or as a batch job, and clients connect from any login or compute
+node (\cref{fig:deploy}). The server exposes the same OpenAI-compatible
+interface as the hosted service, so the assistant reaches it through the
+configuration it already uses for every other model. With a 32,768-token
+context limit, the 15\,GB of weights leave 19.7\,GB for the key--value cache,
+enough for about 890,000 cached tokens, or 27 concurrent requests at the full
+context length. The server answers requests about four minutes after it
+starts.
+
+Three properties of a shared facility shaped the design. First, GPU nodes are
+shared between jobs, so a fixed port can already be taken. In an evaluation
+script, a fixed port is a correctness hazard as well as a nuisance: the
+health check can succeed against another job's server, so a different model
+would be scored. Every server therefore binds a port that is free at start
+time. Second, other users can reach the node, so the server accepts only
+requests carrying a per-user key. The key is generated on first use, stored
+with owner-only permissions, and passed through the environment or standard
+input, never on a command line, which other users of a node can read. Third,
+login and compute nodes see the internet through a web proxy that cannot reach
+compute nodes. A client that inherits the proxy settings receives the proxy's
+error page instead of an answer, so the client routes requests to the
+server's node directly. The server records its host, port and process in a
+small file in the user's home directory, which every node mounts, so a client
+on any node discovers it without manual configuration.
+
+One detail of the merged multimodal checkpoint mattered for serving. vLLM
+loads \gemmaFour{} as a multimodal model even for text-only requests, and
+needs the base model's processor configuration. The merge step had skipped
+it: its processor loader requires image libraries that the training
+environment does not install. The merge now copies the processor files
+directly from the base checkpoint.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=6mm and 10mm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=10mm, text width=30mm},
+  arr/.style={-{Latex[length=2mm]}, thick}]
+  \node[box, fill=green!8] (srv) {vLLM server\\\footnotesize GPU node, free port, key};
+  \node[box, fill=orange!8, left=18mm of srv] (cli) {client (\code{kb chat})\\\footnotesize login or compute node};
+  \node[box, fill=blue!6, below=8mm of cli] (idx) {knowledge base\\\footnotesize SQLite, public passages};
+  \node[box, fill=gray!10, below=8mm of srv] (home) {address file\\\footnotesize shared home directory};
+  \node[box, dashed, above=6mm of cli, text width=30mm] (proxy) {facility web proxy\\\footnotesize bypassed};
+  \draw[arr] (cli) -- node[above, font=\footnotesize]{HTTP + key} (srv);
+  \draw[arr] (srv) -- node[right, font=\footnotesize]{writes} (home);
+  \draw[arr] (home) -- node[above, font=\footnotesize]{reads} (cli);
+  \draw[arr] (cli) -- node[right, font=\footnotesize]{retrieve} (idx);
+  \draw[dashed, gray] (cli) -- (proxy);
+\end{tikzpicture}
+\caption{Interactive deployment. The server publishes its address in a file
+on the shared home file system. The client, on any node, reads it, retrieves
+passages locally and sends prompts directly to the GPU node, bypassing the web
+proxy. Only requests that carry the user's key are answered.}
+\label{fig:deploy}
+\end{figure}
+
+Users rarely ask one isolated question; they follow up (``and how is that done
+in parallel?''). A follow-up is a poor search query, and the adapted model was
+trained only on single-turn prompts with one set of numbered passages. The
+conversational mode therefore keeps every turn in that format
+(\cref{alg:chat}). Each message triggers a fresh retrieval. Before retrieving,
+the model rewrites the message into a standalone query using the last two
+turns; when the rewrite is empty or implausibly long, the previous question
+and the message are searched together. The answer prompt contains the
+current passages and, as background, up to four earlier exchanges with their
+citation markers removed, because those numbers referred to passages the model
+no longer sees. Citations in each answer therefore always resolve against the
+passages of that turn, and are checked and listed exactly as for single
+questions.
+
+\begin{algorithm}[t]
+\caption{One conversational turn.}
+\label{alg:chat}
+\begin{algorithmic}[1]
+\Require message $m$; history $H$ of at most $h$ (question, answer) pairs; model $M$; $k$
+\If{$H = \emptyset$} \State $\tilde q \gets m$
+\Else
+  \State $\tilde q \gets M(\text{rewrite instruction}, H_{-2:}, m)$ \Comment{standalone query}
+  \If{$\tilde q$ is empty or longer than 300 characters} \State $\tilde q \gets$ last question of $H$ $\Vert$ $m$ \EndIf
+\EndIf
+\State $P \gets \textsc{Retrieve}(\tilde q, k, G)$ \Comment{\cref{alg:retrieve}}
+\State $a \gets M(\text{instruction}, H \text{ as background}, P, m)$; if $a$ cites nothing, ask once more
+\State show $a$ with the passages of $P$ that it cites
+\State append $(m, a \text{ without citation markers})$ to $H$; keep the last $h$ pairs
+\end{algorithmic}
+\end{algorithm}
+
 \subsection{Hosted inference and data governance}
 
 The facility's inference service exposes open models through an
@@ -869,6 +973,71 @@ Gemma~3. Exact reading of values and of qualifiers in the passages, rather than
 retrieval or citation, is the main residual weakness of small models on this
 task.
 
+\subsection{Transfer to source-code questions}
+\label{sec:code}
+
+The held-out papers test reading of scientific prose. To probe the other half
+of the assistant's purpose, we ran the base and adapted models on 32 questions
+about the MOAB software stack (\cref{tab:code}), with the same retrieval
+(public passages, eight per question) and prompts. The questions cover the
+iMOAB interface used by the coupler, the command-line tools, the MOAB-based
+E3SM coupler~\cite{mahadevan2020gmd}, its predecessor based on
+MCT~\cite{larson2005mct}, and offline remapping with
+TempestRemap~\cite{ullrich2015tempest}. Each names the source files that hold
+the answer. None of the training examples derive from these questions, but
+the training mixture does include facts extracted from the same repositories.
+
+\begin{table}[t]
+\centering
+\caption{Source-code questions by category and how often a passage from an
+expected file was among the eight passages given to the model (public
+passages only). The MCT and TempestRemap repositories are configured as
+sources but were not ingested into the index used here.}
+\label{tab:code}
+\begin{tabular}{lrr}
+\toprule
+Category & Questions & Expected file in context \\
+\midrule
+Command-line tools          & 8 & 8 \\
+iMOAB interface             & 7 & 5 \\
+\code{mbtempest} remapping  & 4 & 3 \\
+MOAB coupler (Fortran)      & 5 & 0 \\
+MCT vs.\ MOAB coupling      & 4 & 0 \\
+TempestRemap                & 3 & 0 \\
+Examples                    & 1 & 0 \\
+\midrule
+Total                       & 32 & 16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The behavioural effects of adaptation carry over from prose to code. The
+adapted model cites a passage in 31 of 32 answers against 28 for the base
+model, every citation refers to a supplied passage for both models, and the
+median answer shrinks from 90 to 29 words. Where a passage from an expected
+file was in the context, the base model cited it in all 16 cases and the
+adapted model in 13. In each of the other three it cited a different passage
+that states the same content: the implementation of an interface routine
+instead of its header, or a page of the project website instead of the
+tool's documentation file. Its answers are correct on inspection, so these
+three reflect the narrow definition of the expected file, not errors. Judged correctness against the 25 reference
+answers will be reported with the next revision.
+% TODO(judge): gpt-oss-120b verdicts for answers-local-{base,ft}@moab_seed.jsonl.
+
+The dominant limitation is again coverage, and it has two distinct causes. For
+the MCT and TempestRemap questions, the relevant repositories are simply absent
+from the index. For the coupler questions, the Fortran sources \emph{are}
+indexed (1,665 passages from the coupler directory), yet no expected file
+reached the top eight for any question. Prose about the coupler outranks the
+code that implements it: the paper that describes this coupler supplied 30 of
+the 40 passages retrieved for the five coupler questions, and only one
+passage came from the coupler directory. A question in natural language shares
+its vocabulary with a paper that explains the design far more than with
+Fortran routines, whose names are abbreviations. The
+index used here has no dense vectors; restoring the dense lane, and indexing
+generated natural-language summaries of each routine alongside its code, are
+the direct remedies. Neither involves the model.
+
 % ================================================================== discussion
 \section{Discussion}
 \label{sec:discussion}
@@ -897,16 +1066,23 @@ limit finer gains. Third, the dominant errors are numerical, a skill the
 training targets exercise only through copying identifiers.
 
 \paragraph{Implications for practice.}
-For grounded assistants over scientific codes we draw four lessons. (1) Invest
+For grounded assistants over scientific codes we draw five lessons. (1) Invest
 first in coverage of the index: including the literature changed correctness
-by an order of magnitude, while the model change was within noise. (2) Make the
+by an order of magnitude, while the model change was within noise. For
+source code, coverage means more than ingesting the repository: code must be
+findable from natural-language questions, through dense retrieval or
+natural-language descriptions indexed with each routine
+(\cref{sec:code}). (2) Make the
 training prompt identical to the serving prompt, and weight the training
 mixture toward the kinds of questions users ask. (3) Grade under a single,
 independent judge, report paired statistics, and expect differences of two or
 three questions on a test of this size to be noise. (4) Keep access control in
 the retriever, so that the same assistant can serve public users through
 hosted models and entitled users with internal material, without separate
-indexes.
+indexes. (5) Treat a shared facility as an untrusted network when serving
+models on it. Bind free ports, require a per-user key and route around the
+web proxy. In evaluation scripts, a fixed port can silently score the wrong
+model (\cref{sec:deploy}).
 
 \paragraph{Limitations.}
 The test set is small (43 questions from six papers) and written by the same
@@ -916,7 +1092,10 @@ model, not by domain experts, and the judge sensitivity in \cref{sec:judges}
 shows that absolute numbers carry a few questions of uncertainty. The Gemma~3
 baseline was recorded under a different serving stack and quantization. The
 agentic, tool-calling mode of the assistant and the fact-lookup questions that
-dominate the training set are not evaluated here.
+dominate the training set are not evaluated here, and the source-code
+questions of \cref{sec:code} are reported with deterministic metrics only.
+The conversational mode was exercised but not evaluated: we have no
+multi-turn test set.
 
 % ================================================================== conclusion
 \section{Conclusion}
@@ -926,15 +1105,19 @@ We built a citation-grounded assistant for the E3SM and MOAB software
 ecosystem around a small open model, adapted it with retrieval-augmented
 fine-tuning on a single GPU of a leadership computing facility in under three
 hours, and evaluated it on literature held out of training with local and
-hosted deployments and an independent judge. The adapted model is a better
-grounded assistant in behaviour, always citing, never wrongly abstaining and
+hosted deployments and an independent judge. We also deployed it for
+multi-turn, retrieval-grounded conversation on the facility's GPU nodes. The
+adapted model is a better grounded assistant in behaviour, always citing, never wrongly abstaining and
 answering concisely, at the same correctness as its base. Correctness is
 governed by what the retriever can supply and by fidelity to numbers in the
-passages. Our next steps follow directly: align the training and serving
-prompts, rebalance the training mixture toward prose and quantitative
-questions, train for one epoch, and enlarge the held-out set with
-expert-written questions so that differences of a few percent become
-measurable.
+passages, on literature and on source code alike. Our next steps follow
+directly. On the corpus side: index the missing coupling and remapping
+libraries, restore dense retrieval, and describe routines in natural
+language so that questions reach code. On the training side: build training
+contexts with the serving retriever and prompt, rebalance the mixture toward
+prose, code and quantitative questions, and train for one epoch. And on
+evaluation: enlarge the held-out set with expert-written questions so that
+differences of a few percent become measurable.
 
 % ================================================================== back matter
 \section*{Acknowledgments}
@@ -945,7 +1128,8 @@ Sophia system and the ALCF inference service.
 
 \section*{Data and Code Availability}
 The assistant, the training-data builders, the fine-tuning and evaluation
-scripts and the batch jobs used here are in the project repository. The
+scripts, the batch jobs and the deployment scripts used here are in the
+project repository. The
 training examples derive only from openly licensed sources. The evaluation
 knowledge base contains internal project pages and copyrighted text and is not
 redistributed.
