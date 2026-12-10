@@ -10,12 +10,19 @@
 set -euo pipefail
 
 db=${1:?usage: $0 INDEX.sqlite [OUT_DIR] [K]}
-out=${2:-docs/baseline/$(date +%Y-%m-%d)}
+out=$(realpath -m "${2:-docs/baseline/$(date +%Y-%m-%d)}")
 k=${3:-8}
 mkdir -p "$out"
 
+# Run this checkout's code, whatever `kb` the environment has installed.
+repo=$(cd "$(dirname "$0")/.." && pwd)
+export PYTHONPATH="$repo/src${PYTHONPATH:+:$PYTHONPATH}"
+kb() { python -m kb_assistant.cli "$@"; }
+cd "$repo"
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+db=$(realpath "$db")
 cp "$db" "$tmp/kb.sqlite"
 
 {
