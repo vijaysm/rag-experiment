@@ -215,16 +215,23 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
     store.commit()
 
     if embedder is not None:
-        todo = store.chunks_without_vectors(cfg.name)
-        log.info("embedding %d chunks", len(todo))
-        for i in range(0, len(todo), 512):
-            part = todo[i : i + 512]
-            texts = [p[1] for p in part]
-            try:
-                vecs = embedder.embed(texts, is_query=False)
-            except TypeError:  # embedders without query/document prefixes
-                vecs = embedder.embed(texts)
-            store.add_vectors([p[0] for p in part], vecs)
-            store.commit()
-        report["embedded"] = len(todo)
+        report["embedded"] = embed_missing(store, cfg.name, embedder)
     return report
+
+
+def embed_missing(store: Store, domain: str | None, embedder: Embedder, batch: int = 512) -> int:
+    """Embed the chunks that have no vector, committing after each batch so an interrupted
+    run resumes where it stopped. Reads no sources and changes no chunks or facts, so it is
+    safe on an index built elsewhere (`kb embed`)."""
+    todo = store.chunks_without_vectors(domain)
+    log.info("embedding %d chunks%s", len(todo), f" in {domain}" if domain else "")
+    for i in range(0, len(todo), batch):
+        part = todo[i : i + batch]
+        texts = [p[1] for p in part]
+        try:
+            vecs = embedder.embed(texts, is_query=False)
+        except TypeError:  # embedders without query/document prefixes
+            vecs = embedder.embed(texts)
+        store.add_vectors([p[0] for p in part], vecs)
+        store.commit()
+    return len(todo)

@@ -322,3 +322,45 @@ class SftDataTest(CliCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmbedCommandTest(CliCase):
+    """`kb embed` fills missing vectors and nothing else, even where no source checkout exists."""
+
+    class FakeEmbedder:
+        def embed(self, texts, is_query=False):
+            import numpy as np
+            return np.ones((len(texts), 4), dtype=np.float32)
+
+    def snapshot(self):
+        from kb_assistant.store import Store
+        store = Store(self.db)
+        try:
+            return (store.db.execute("SELECT id, text, url FROM chunks ORDER BY id").fetchall(),
+                    store.db.execute("SELECT * FROM facts ORDER BY kind, key, path, line").fetchall(),
+                    store.stats()["vectors"])
+        finally:
+            store.db.close()
+
+    def test_embed_touches_only_vectors(self):
+        import shutil
+        self.assertEqual(self.run_kb("ingest")[0], 0)
+        chunks, facts, vectors = self.snapshot()
+        self.assertTrue(chunks and facts)
+        self.assertEqual(vectors, 0)
+        # As on another machine: the checkouts the index was built from are gone.
+        for line in self.domain.read_text().splitlines():
+            if "local_path:" in line:
+                shutil.rmtree(line.split("local_path:", 1)[1].strip(), ignore_errors=True)
+        with mock.patch("kb_assistant.cli.embedder_from_env", return_value=self.FakeEmbedder()):
+            code, out = self.run_kb("embed")
+            self.assertEqual(code, 0)
+            self.assertIn(f"embedded {len(chunks)} chunks", out)
+            after_chunks, after_facts, after_vectors = self.snapshot()
+            self.assertEqual((after_chunks, after_facts, after_vectors), (chunks, facts, len(chunks)))
+            self.assertIn("embedded 0 chunks", self.run_kb("embed")[1])  # resumable: nothing left
+
+    def test_embed_needs_a_model(self):
+        with mock.patch("kb_assistant.cli.embedder_from_env", return_value=None), \
+                self.assertRaises(SystemExit):
+            self.run_kb("embed")

@@ -47,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--embed", action="store_true", help="compute embeddings (needs KB_EMBED_MODEL)")
     i.add_argument("--refresh", action="store_true", help="force re-crawl of docs_site sources even if cache exists")
 
+    e = sub.add_parser("embed", help="compute missing vectors only (needs KB_EMBED_MODEL); reads no "
+                                     "sources, so it is safe on an index built on another machine")
+    e.add_argument("--all-domains", action="store_true",
+                   help="embed every chunk in the index, not only those of the configured domains")
+
     s = sub.add_parser("search", help="hybrid search")
     s.add_argument("query")
     s.add_argument("-k", type=int, default=8)
@@ -390,6 +395,16 @@ def main(argv=None, backend=None) -> int:
                         s.options["refresh"] = True
         for d in domains:
             print(format_report(d.name, ingest_domain(d, store, args.only, emb)))
+    elif args.cmd == "embed":
+        from .pipeline import embed_missing
+
+        emb = embedder_from_env()
+        if emb is None:
+            p.error("embed needs KB_EMBED_MODEL (and optionally KB_EMBED_URL)")
+        names = [None] if args.all_domains else [d.name for d in domains]
+        for name in names:
+            print(f"{name or 'all domains'}: embedded {embed_missing(store, name, emb)} chunks")
+        print(json.dumps({"vectors": store.stats()["vectors"]}))
     elif args.cmd == "search":
         hits = store.search(args.query, k=args.k, embedder=embedder_from_env(), kind=args.kind,
                             source=args.source, domain=scope)
