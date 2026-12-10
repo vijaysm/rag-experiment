@@ -1,0 +1,31 @@
+#!/bin/bash
+# Dense vectors (BAAI/bge-m3) for an index, on one GPU: `kb embed` embeds only the chunks that
+# have no vector. It reads no sources, so it is safe on an index built on another machine,
+# and an interrupted run resumes where it stopped.
+#   qsub -v KB_DB=/lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-r2/kb-r2.sqlite embed_index.pbs
+# bge-m3 must be in HF_HOME first (login node: hf download BAAI/bge-m3).
+#PBS -N kb-embed
+#PBS -q by-gpu
+#PBS -l select=1:system=sophia:ngpus=1
+#PBS -l walltime=04:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -j oe
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-r2/logs/embed.log
+
+set -euo pipefail
+P=/lus/grand/projects/MOAB_App/vijaysm
+KB_REPO=${KB_REPO:-$P/E3SM-RAG-integrate}
+: "${KB_DB:?pass the index: qsub -v KB_DB=/path/kb.sqlite embed_index.pbs}"
+
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate $P/E3SM-RAG/conda-e3sm-rag
+cd "$KB_REPO"
+export PYTHONPATH="$KB_REPO/src" PYTHONUNBUFFERED=1
+export HF_HOME=$P/E3SM-RAG/data/hf_cache HF_HUB_OFFLINE=1
+export KB_EMBED_MODEL=${KB_EMBED_MODEL:-BAAI/bge-m3} KB_EMBED_BATCH=${KB_EMBED_BATCH:-64}
+
+nvidia-smi --query-gpu=name,memory.total --format=csv
+echo "index: $KB_DB  model: $KB_EMBED_MODEL  commit: $(git rev-parse --short HEAD)  $(date)"
+python -m kb_assistant.cli --db "$KB_DB" embed --all-domains
+echo "done $(date)"

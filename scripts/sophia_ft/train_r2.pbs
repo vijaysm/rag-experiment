@@ -1,0 +1,51 @@
+#!/bin/bash
+# Round-2 fine-tune from the repository (no bundle run.sh): LoRA on DATA, then merge into the
+# base, on one A100. Settings default to the first run's (docs/FINETUNE_SOPHIA.md) except
+# EPOCHS=1, where the first run's eval loss was lowest.
+#   qsub -v DATA=$R2/sft/train_mix.jsonl train_r2.pbs
+#   qsub -v DATA=...,STAGES=pilot train_r2.pbs          # 20 steps on 256 examples first
+# Overrides (-v): BASE_MODEL EPOCHS LR RANK ALPHA BATCH GRAD_ACCUM MAX_LENGTH OUT STAGES
+#PBS -N ft-r2
+#PBS -q by-gpu
+#PBS -l select=1:system=sophia:ngpus=1
+#PBS -l walltime=06:00:00
+#PBS -l filesystems=home:eagle
+#PBS -A MOAB_App
+#PBS -j oe
+#PBS -o /lus/grand/projects/MOAB_App/vijaysm/E3SM-RAG-r2/logs/train_r2.log
+
+set -euo pipefail
+P=/lus/grand/projects/MOAB_App/vijaysm
+KB_REPO=${KB_REPO:-$P/E3SM-RAG-integrate}
+R2=${R2:-$P/E3SM-RAG-r2}
+: "${DATA:?pass the training file: qsub -v DATA=/path/train_mix.jsonl train_r2.pbs}"
+OUT=${OUT:-$R2/work}
+STAGES=${STAGES:-"train merge"}
+BASE_MODEL=${BASE_MODEL:-google/gemma-4-E4B-it}
+
+source /soft/applications/conda/2026-06-08/mconda3/etc/profile.d/conda.sh
+conda activate $P/E3SM-RAG/conda-e3sm-rag
+cd "$KB_REPO"
+export PYTHONUNBUFFERED=1 HF_HOME=$P/E3SM-RAG/data/hf_cache HF_HUB_OFFLINE=1
+mkdir -p "$OUT"
+nvidia-smi --query-gpu=name,memory.total --format=csv
+echo "data: $DATA ($(wc -l < "$DATA") examples)  base: $BASE_MODEL  commit: $(git rev-parse --short HEAD)"
+
+train() {  # $1 = output dir, then extra train_lora.py arguments
+    local out=$1; shift
+    python finetune/train_lora.py --data "$DATA" --model "$BASE_MODEL" --out "$out" \
+        --epochs "${EPOCHS:-1}" --lr "${LR:-2e-4}" --rank "${RANK:-16}" --alpha "${ALPHA:-32}" \
+        --batch "${BATCH:-1}" --grad-accum "${GRAD_ACCUM:-16}" --max-length "${MAX_LENGTH:-4096}" \
+        --dtype bfloat16 "$@" 2>&1 | tee "$out.log"
+}
+for s in $STAGES; do
+    echo "=== $s start $(date)"
+    case $s in
+        pilot) train "$OUT/pilot" --limit 256 --max-steps 20 ;;
+        train) train "$OUT/lora" ;;
+        merge) python scripts/sophia_ft/merge_lora.py --base "$BASE_MODEL" --adapter "$OUT/lora" \
+                   --out "$OUT/merged" 2>&1 | tee "$OUT/merge.log" ;;
+        *) echo "unknown stage $s (pilot, train, merge)"; exit 2 ;;
+    esac
+    echo "=== $s done $(date)"
+done
