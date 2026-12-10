@@ -10,6 +10,10 @@ from kb_assistant.agent.backend import BackendError, ToolCall, ToolResult, ToolS
 from kb_assistant.agent.chat_backend import ALCF_MODEL, ALCF_URL, ChatBackend
 from kb_assistant.agent.openai_backend import OpenAIBackend
 
+# The SDKs read request.headers when building a connection error (openai 3.x does);
+# a stand-in avoids importing their HTTP client.
+FAKE_REQUEST = NS(headers={}, url="https://example.invalid", method="POST")
+
 SPEC = ToolSpec("search", "Search the index.", {"type": "object", "properties": {"query": {"type": "string"}},
                                                 "required": ["query"], "additionalProperties": False})
 
@@ -108,7 +112,7 @@ class AnthropicBackendTest(unittest.TestCase):
     @needs("anthropic")
     def test_api_errors_become_backend_errors(self):
         import anthropic
-        error = anthropic.APIConnectionError(request=None)
+        error = anthropic.APIConnectionError(request=FAKE_REQUEST)
         client, _ = anthropic_client(error)
         with self.assertRaisesRegex(BackendError, "Anthropic API"):
             AnthropicBackend(client=client).complete("S", [{"role": "user", "text": "q"}])
@@ -201,7 +205,7 @@ class OpenAIBackendTest(unittest.TestCase):
     @needs("openai")
     def test_api_errors_become_backend_errors(self):
         import openai
-        client, _ = openai_client(openai.APIConnectionError(request=None))
+        client, _ = openai_client(openai.APIConnectionError(request=FAKE_REQUEST))
         with self.assertRaisesRegex(BackendError, "OpenAI API"):
             OpenAIBackend(client=client).complete("S", [{"role": "user", "text": "q"}])
 
