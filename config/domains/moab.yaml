@@ -15,9 +15,11 @@ sources:
   - name: moab
     type: git_repo
     local_path: data/sources/moab
-    url: https://bitbucket.org/fathomteam/moab
-    web_url: "{url}/src/{sha}/{path}#lines-{start}:{end}"
-    rev: b43f3e3f731c3df5d16bd9aa1f2c418ede1a8d60
+    # Moved from bitbucket.org/fathomteam/moab on 2026-12-01; the move rewrote every commit
+    # SHA (see MIGRATION.md in the repository). 007ad166 is the last Bitbucket master commit
+    # (PR #777, release-v5.7.0), the GitHub counterpart of the earlier pin b43f3e3f.
+    url: https://github.com/sigma-toolkit/moab
+    rev: 007ad16654c524f237ea1ab405414c875168ac1e
     include:
       - "doc/details/*.h"
       - "*.md"
