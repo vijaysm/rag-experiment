@@ -215,3 +215,54 @@ class MissingExtractorSource(_Ingested):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IncrementalVectorTest(unittest.TestCase):
+    """An edited file can keep a chunk's id (same path, start line and title); its vector must not outlive its text."""
+
+    def setUp(self):
+        import numpy as np
+        from kb_assistant.chunking import Chunk
+        self.np, self.Chunk = np, Chunk
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = Store(Path(self._tmp.name) / "kb.sqlite")
+        self.addCleanup(self.store.db.close)
+
+    def chunk(self, text, version="A", path="src/iMOAB.cpp"):
+        return self.Chunk("moab", "moab", "code", path, "iMOAB_SendMesh", text, 10, 40, version=version)
+
+    def ingest(self, chunks):
+        from kb_assistant.pipeline import _replace_chunks
+        _replace_chunks(self.store, "moab", "moab", chunks, incremental=True)
+        self.store.commit()
+
+    def embed_all(self):
+        ids = [i for i, _ in self.store.chunks_without_vectors("moab")]
+        self.store.add_vectors(ids, self.np.ones((len(ids), 2), dtype=self.np.float32))
+
+    def test_changed_text_drops_vector(self):
+        first, other = self.chunk("sends the mesh"), self.chunk("unchanged", path="src/other.cpp")
+        self.ingest([first, other])
+        self.embed_all()
+        edited = self.chunk("a rewritten algorithm", version="B")
+        self.assertEqual(first.id, edited.id)
+        self.ingest([edited, other])
+        self.assertEqual(self.store.chunks_without_vectors("moab"),
+                         [(edited.id, "iMOAB_SendMesh\na rewritten algorithm")])
+        (row,) = self.store.db.execute("SELECT text, version FROM chunks WHERE id=?", (edited.id,))
+        self.assertEqual(row, ("a rewritten algorithm", "B"))
+
+    def test_unchanged_text_keeps_vector(self):
+        self.ingest([self.chunk("sends the mesh")])
+        self.embed_all()
+        self.ingest([self.chunk("sends the mesh", version="B")])  # new revision, same text
+        self.assertEqual(self.store.chunks_without_vectors("moab"), [])
+
+    def test_chunks_without_hash_compare_text(self):
+        same, edited = self.chunk("same text"), self.chunk("old text", path="src/b.cpp")
+        self.ingest([same, edited])
+        self.embed_all()
+        self.store.db.execute("UPDATE chunks SET text_hash = NULL")  # as in an index from before text_hash
+        self.ingest([self.chunk("same text"), self.chunk("new text", path="src/b.cpp")])
+        self.assertEqual([i for i, _ in self.store.chunks_without_vectors("moab")], [edited.id])

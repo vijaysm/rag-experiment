@@ -20,7 +20,7 @@ from .ingest.git_repo import ingest_git_repo, repo_revision, rev_mismatch
 from .ingest.local_docs import ingest_local_docs
 from .ingest.publications import ingest_publications
 from .ingest.wordpress import ingest_wordpress
-from .store import FACT_CHUNK_KINDS, Store
+from .store import FACT_CHUNK_KINDS, Store, content_hash
 
 log = logging.getLogger(__name__)
 
@@ -98,9 +98,16 @@ def _replace_chunks(store: Store, domain: str, source: str, chunks: list[Chunk],
     """Store a source's chunks. Incremental keeps unchanged chunks (and their vectors)
     and deletes only those that disappeared; otherwise the source is cleared first."""
     if incremental:
-        old = {r[0] for r in store.db.execute(
-            "SELECT id FROM chunks WHERE domain=? AND source=?", (domain, source))}
-        stale = old - {c.id for c in chunks}
+        # A chunk's id comes from where it is (path, start line, title), not from what it says,
+        # so an edited file can keep its ids. Compare content too: a changed chunk loses its
+        # vector and is embedded again. Chunks from before text_hash existed compare their text.
+        old = {r[0]: r[1] or content_hash(r[2], r[3]) for r in store.db.execute(
+            "SELECT id, text_hash, title, text FROM chunks WHERE domain=? AND source=?", (domain, source))}
+        changed = [c.id for c in chunks if c.id in old and old[c.id] != content_hash(c.title, c.text)]
+        if changed:
+            store.db.executemany("DELETE FROM vectors WHERE chunk_id=?", [(i,) for i in changed])
+            log.info("%s: %d chunks changed in place; their vectors will be rebuilt", source, len(changed))
+        stale = set(old) - {c.id for c in chunks}
         if stale:
             store.db.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(i,) for i in stale])
             store.db.executemany("DELETE FROM vectors WHERE chunk_id=?", [(i,) for i in stale])
