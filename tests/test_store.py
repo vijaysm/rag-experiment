@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from kb_assistant.facts import Fact
-from kb_assistant.store import Store, fts_query, identifiers
+from kb_assistant.store import SCHEMA_VERSION, Store, content_hash, fts_query, identifiers
 
 OLD_FACTS_DDL = """
 CREATE TABLE facts (
@@ -12,6 +12,16 @@ CREATE TABLE facts (
     version TEXT, data TEXT, extra_keys TEXT,
     PRIMARY KEY (domain, kind, key, path, line)
 );
+"""
+
+# chunks as written before schema versioning (no text_hash column, user_version 0)
+OLD_CHUNKS_DDL = """
+CREATE TABLE chunks (
+    id TEXT PRIMARY KEY, domain TEXT, source TEXT, kind TEXT, path TEXT, title TEXT,
+    text TEXT, start_line INT, end_line INT, url TEXT, version TEXT, acl_group TEXT,
+    meta TEXT
+);
+CREATE VIRTUAL TABLE chunks_fts USING fts5(title, path, text, chunk_id UNINDEXED, tokenize = 'porter unicode61');
 """
 
 
@@ -103,6 +113,45 @@ class SchemaTest(unittest.TestCase):
             self.addCleanup(store.db.close)
             (row,) = store.lookup("compset", "1850_eam", "e3sm")
             self.assertEqual((row["key"], row["source"], row["doc_url"], row["version"]), ("WCYCL1850", "", None, "v1"))
+            self.assertEqual(store.schema_version(), SCHEMA_VERSION)
+
+    def test_fresh_index_has_current_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "kb.sqlite")
+            self.addCleanup(store.db.close)
+            self.assertEqual(store.schema_version(), SCHEMA_VERSION)
+
+    def test_unversioned_index_without_text_hash_upgrades(self):
+        from kb_assistant.chunking import Chunk
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old.sqlite"
+            db = sqlite3.connect(path)
+            db.executescript(OLD_CHUNKS_DDL)
+            db.execute("INSERT INTO chunks VALUES ('c1','moab','moab','code','a.cpp','T','mesh text',1,9,'u','v','public','{}')")
+            db.execute("INSERT INTO chunks_fts VALUES ('T','a.cpp','mesh text','c1')")
+            db.commit()
+            db.close()
+            store = Store(path)
+            self.addCleanup(store.db.close)
+            self.assertEqual(store.schema_version(), SCHEMA_VERSION)
+            (hit,) = store.search_bm25("mesh")
+            self.assertEqual((hit.chunk.path, hit.chunk.text), ("a.cpp", "mesh text"))
+            self.assertIsNone(store.db.execute("SELECT text_hash FROM chunks WHERE id='c1'").fetchone()[0])
+            new = Chunk("moab", "moab", "code", "b.cpp", "U", "more text")
+            store.add_chunks([new])
+            self.assertEqual(store.db.execute("SELECT text_hash FROM chunks WHERE id=?", (new.id,)).fetchone()[0],
+                             content_hash("U", "more text"))
+            store.db.close()
+            self.assertEqual(Store(path).schema_version(), SCHEMA_VERSION)  # reopening is a no-op
+
+    def test_newer_index_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "new.sqlite"
+            db = sqlite3.connect(path)
+            db.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+            db.close()
+            with self.assertRaisesRegex(RuntimeError, "schema version"):
+                Store(path)
 
 
 class VectorSearchTest(unittest.TestCase):

@@ -6,6 +6,7 @@ interface is small enough to swap for Postgres + pgvector later.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -26,7 +27,7 @@ BASE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunks (
     id TEXT PRIMARY KEY, domain TEXT, source TEXT, kind TEXT, path TEXT, title TEXT,
     text TEXT, start_line INT, end_line INT, url TEXT, version TEXT, acl_group TEXT,
-    meta TEXT
+    meta TEXT, text_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS chunks_src ON chunks(domain, source);
 CREATE TABLE IF NOT EXISTS vectors (chunk_id TEXT PRIMARY KEY, vec BLOB);
@@ -43,6 +44,19 @@ CREATE TABLE IF NOT EXISTS sources (
 """
 
 SCHEMA = BASE_SCHEMA + _FTS_TABLE_SQL_CANDIDATES[1] + ";"  # default for reference; actual creation tries candidates
+
+# Schema version, kept in PRAGMA user_version. Indexes made before versioning read as 0.
+#   1: facts carry source and doc_url (_migrate_facts)
+#   2: chunks.text_hash, so incremental ingest can tell a changed chunk from an unchanged one
+SCHEMA_VERSION = 2
+
+_CHUNK_COLS = ("id, domain, source, kind, path, title, text, start_line, end_line, url, version, "
+               "acl_group, meta, text_hash")
+
+
+def content_hash(title: str, text: str) -> str:
+    """Identity of what a chunk says (the text that is indexed and embedded)."""
+    return hashlib.sha1(f"{title}\n{text}".encode()).hexdigest()
 
 _STOP = set(
     "a an and are as at be by can do does for from how i in is it my of on or "
@@ -188,8 +202,7 @@ class Store:
             self.db.execute("PRAGMA synchronous=NORMAL;")
         except Exception:
             pass
-        self._migrate_facts()
-        self.db.executescript(BASE_SCHEMA)
+        self._upgrade()
         # Create FTS5 table with best available tokenizer (porter -> unicode61 fallback)
         existing = self.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chunks_fts'").fetchone()
         if not existing:
@@ -201,6 +214,27 @@ class Store:
                     continue
             else:
                 raise RuntimeError("FTS5 not available in this SQLite build")
+
+    def _upgrade(self) -> None:
+        """Bring the index to SCHEMA_VERSION, one numbered step at a time."""
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise RuntimeError(f"{self.path} has schema version {version}; this code reads up to "
+                               f"{SCHEMA_VERSION}. Update kb-assistant.")
+        if version < 1:
+            self._migrate_facts()
+        self.db.executescript(BASE_SCHEMA)
+        if version < 2:
+            cols = [r[1] for r in self.db.execute("PRAGMA table_info(chunks)")]
+            if "text_hash" not in cols:
+                # Left NULL: _replace_chunks compares the stored text when the hash is missing.
+                self.db.execute("ALTER TABLE chunks ADD COLUMN text_hash TEXT")
+        if version != SCHEMA_VERSION:
+            self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.db.commit()
+
+    def schema_version(self) -> int:
+        return self.db.execute("PRAGMA user_version").fetchone()[0]
 
     def _migrate_facts(self) -> None:
         """Indexes built before facts carried a source and a doc link keep their facts;
@@ -237,11 +271,11 @@ class Store:
             seen.add(c.id)
             rows.append((c.id, c.domain, c.source, c.kind, c.path, c.title, c.text,
                          c.start_line, c.end_line, c.url, c.version, c.acl_group,
-                         json.dumps(c.meta)))
+                         json.dumps(c.meta), content_hash(c.title, c.text)))
             fts.append((c.title, c.path, c.text, c.id))
         if not rows:
             return 0
-        self.db.executemany("INSERT OR REPLACE INTO chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        self.db.executemany(f"INSERT OR REPLACE INTO chunks ({_CHUNK_COLS}) VALUES ({','.join('?' * 14)})", rows)
         self.db.executemany("INSERT INTO chunks_fts(title, path, text, chunk_id) VALUES (?,?,?,?)", fts)
         return len(rows)
 
