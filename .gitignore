@@ -2,3 +2,5 @@ data/
 *.egg-info/
 __pycache__/
 .venv/
+.claude/worktrees/
+.claude/settings.local.json
