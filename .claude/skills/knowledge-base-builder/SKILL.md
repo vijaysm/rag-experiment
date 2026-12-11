@@ -86,7 +86,10 @@ Use the template in `references/page-template.md`. Rules:
   (mermaid) over a paragraph of plumbing.
 - **Link.** `related` in frontmatter, and inline links to other pages by relative path.
 - Set `status: draft` until the page passes the check, then `checked`; only the user
-  sets `reviewed`.
+  sets `reviewed`. A reviewed page also carries `reviewed_by` (the expert's name) and
+  `reviewed_on` (date), which the check requires. When the expert settles a question the
+  page raised, write the resolution into the page as theirs ("Resolution (expert review)"),
+  keep the code facts as they are at the pinned revision, and state the implied change.
 
 For a large map, pages can be written in parallel by subagents if the user wants that;
 give each the kb.yaml, the template, its map entry and the instruction to run the check.

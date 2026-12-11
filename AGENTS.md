@@ -134,7 +134,10 @@ YAML frontmatter (`id`, `title`, `summary`, `kind`, `level`, `tags`, `sources`, 
   its links; then `kb_index.py knowledge/<topic>`.
 * Pages are indexed by the `knowledge` source of the `moab` domain (`local_docs`, frontmatter
   parsed into chunk metadata). `INDEX.md` and `_*.md` are excluded.
-* `status: reviewed` is for a domain expert's sign-off only; agents set `checked` at most.
+* `status: reviewed` is for a domain expert's sign-off only, with `reviewed_by` and
+  `reviewed_on` (kb_check requires both); agents set `checked` at most. An expert's resolution
+  of a question a page raised goes into the page as theirs ("Resolution (expert review)"),
+  next to the code facts at the pinned revision, with the change it implies.
 
 ## Fine-tuning and ALCF
 

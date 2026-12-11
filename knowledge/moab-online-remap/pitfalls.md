@@ -1,12 +1,14 @@
 ---
 id: pitfalls
-title: Pitfalls and open questions in MOAB online remapping
+title: Pitfalls in MOAB online remapping, with expert resolutions
 summary: >-
   Things that go wrong or look inconsistent in the E3SM MOAB coupler's remapping path at
-  the pinned commits: one ghost layer where MOAB documents two for bilinear maps; the
-  fNoBubble value the driver uses versus the iMOAB documentation; the online vector map
-  using the flux map despite comments saying bilinear; atm_pg_active propagation; GLL
-  versus pg2 types; idmap aborts; division by tiny norm8wt; ids and contexts.
+  the pinned commits, with expert resolutions: use 2 ghost layers for bilinear maps (1
+  usually suffices on non-degenerate partitions); online maps must use fNoBubble = 0 for
+  bit-for-bit reproducibility, not the driver's 1; vector maps correctly use the
+  conservative flux map, the comments saying bilinear are wrong. Also atm_pg_active
+  propagation, GLL versus pg2 types, idmap aborts, division by tiny norm8wt, ids and
+  contexts.
 kind: pitfalls
 level: advanced
 tags:
@@ -22,18 +24,21 @@ sources:
   - e3sm:driver-moab/main/cplcomp_exchange_mod.F90
   - moab:src/moab/iMOAB.h
 related: [coverage-and-intersection, projection-weights, a2o-map-setup, apply-weights-seq-map-map]
-status: checked
+status: reviewed
+reviewed_by: Vijay Mahadevan
+reviewed_on: 2026-12-11
 generated_by: claude (claude-opus-5-5, 2026-12-11)
 ---
 
-# Pitfalls and open questions in MOAB online remapping
+# Pitfalls in MOAB online remapping, with expert resolutions
 
 **In one paragraph.** This page collects the places where the code and its documentation
-disagree, or where a setting is easy to get wrong. Items marked **Needs expert review**
-are discrepancies found by reading the code. They may be intended, but someone who knows
-the history should confirm before anyone relies on either side.
+disagree, or where a setting is easy to get wrong. The three discrepancies below were found
+by reading the code and then settled by expert review (Vijay Mahadevan, 2026-12-11); each
+ends with the resolution and the change it implies in `driver-moab`. They describe the code
+at the pinned commit, not a fixed version.
 
-## Needs expert review
+## Resolved by expert review
 
 ### 1. One ghost layer for a bilinear map
 
@@ -44,9 +49,16 @@ while the MOAB header says mbtempest uses **2** for `bilin`
 MOAB's own error path suggests 2 when a `bilin` map fails on more than one process
 ([iMOAB.cpp L6408-L6422](https://github.com/sigma-toolkit/moab/blob/007ad16654c5/src/iMOAB.cpp#L6408-L6422)).
 Consequence: a hard failure at initialization at some process counts and meshes, not wrong
-answers. Open question: whether E3SM production grids ever hit this.
+answers.
 
-### 2. fNoBubble = 1 everywhere, documented as 0
+**Resolution (expert review).** Use **2** source ghost layers for bilinear maps, for
+robustness. For non-degenerate partitions one layer should suffice in general, which is why
+the current setting usually works; two layers also cover degenerate partitions (for example
+very small or thin per-process patches at high process counts). Implied change: `nghlay = 2`
+before `iMOAB_SetMapGhostLayers` in the online a2o setup (and in any other online `bilin`
+setup).
+
+### 2. fNoBubble = 1 everywhere; it must be 0
 
 Every online weight computation in the driver passes `fNoBubble = 1`. Occurrences:
 
@@ -59,17 +71,25 @@ Every online weight computation in the driver passes `fNoBubble = 1`. Occurrence
 
 The iMOAB header describes 0 as "the value every MOAB driver uses"
 ([iMOAB.h L1329-L1333](https://github.com/sigma-toolkit/moab/blob/007ad16654c5/src/moab/iMOAB.h#L1329-L1333)),
-and says 1 leaves FV-to-SE and SE-to-SE maps conservative only to quadrature error. For FV
-to FV (pg2) maps the setting should not matter; for GLL sources it may. Either the header
-or the driver is stale.
+and says 1 leaves FV-to-SE and SE-to-SE maps conservative only to quadrature error.
 
-### 3. Online vector map is the flux map
+**Resolution (expert review).** The driver is wrong, the header is right: online maps must
+use `fNoBubble = 0` (bubble on). This is what enables bit-for-bit (BfB) reproducible online
+map computation in E3SM. Never use `fNoBubble = 1` (bubble off) when BfB is to be
+preserved. Implied change: `fNoBubble = 0` at all eight lines above.
+
+### 3. Online vector map is the flux map, as it should be
 
 With `CPL_COMPUTE_MAPS_ONLINE=TRUE`, `wgtIdVa2o = wgtIdFa2o`, so vectors are mapped
 with the conservative flux weights, while the comments say "same map as Sa2o" and
 "using the bilinear map option"
-([a2o map setup](a2o-map-setup.md#vector-map-comments-and-code-disagree)). Offline, the
+([a2o map setup](a2o-map-setup.md#vector-map-uses-the-flux-map)). Offline, the
 vector map is its own file (`atm2ocn_vmapname`).
+
+**Resolution (expert review).** The code is right and the comments are wrong: vector maps
+should in general use the flux (conservative) map, not the scalar (bilinear) map, because
+vector quantities such as wind stress are fluxes that have to be conserved. Implied change:
+correct the two comments (`prep_ocn_mod.F90` L630 and L680); keep the assignment.
 
 ## Easy to get wrong
 

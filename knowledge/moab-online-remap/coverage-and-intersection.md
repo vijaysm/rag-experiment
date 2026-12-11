@@ -18,7 +18,9 @@ sources:
   - moab:src/iMOAB.cpp
   - e3sm:driver-moab/main/prep_ocn_mod.F90
 related: [comm-graphs, projection-weights, a2o-map-setup, pitfalls]
-status: checked
+status: reviewed
+reviewed_by: Vijay Mahadevan
+reviewed_on: 2026-12-11
 generated_by: claude (claude-opus-5-5, 2026-12-11)
 ---
 
@@ -162,7 +164,7 @@ only part of the sphere, the overlap area should match the target's, not the sou
 
 | Setting | Where | Value in the a2o path |
 | --- | --- | --- |
-| source ghost layers | `iMOAB_SetMapGhostLayers` | 1 |
+| source ghost layers | `iMOAB_SetMapGhostLayers` | 1 (2 recommended for bilinear) |
 | target ghost layers | same | 0 |
 | coverage method | `iMOAB_SetCoverageMethod` | not called; 3D forced by ghosts |
 | kd-tree search | `use_kdtree_search`, a constant in `ComputeMeshIntersectionOnSphere` | `true` ([L6105-L6108](https://github.com/sigma-toolkit/moab/blob/007ad16654c5/src/iMOAB.cpp#L6105-L6108)) |
@@ -172,7 +174,8 @@ only part of the sphere, the overlap area should match the target's, not the sou
 - The header recommends **2** ghost layers for `bilin` (and `intbilin`), while the driver
   asks for **1** before computing a bilinear map. Per the header, a too-thin halo makes
   `iMOAB_ComputeScalarProjectionWeights` fail and say so rather than silently produce
-  wrong weights. Needs expert review: whether 1 is enough for the meshes E3SM uses. See
+  wrong weights. Expert review (Vijay Mahadevan): use **2** layers for bilinear maps for
+  robustness; for non-degenerate partitions one layer should suffice in general. See
   [pitfalls](pitfalls.md).
 - After an intersection exists, the second-hop communication graph must be built against
   the *coverage* mesh; [communication graphs](comm-graphs.md) explains how iMOAB does this

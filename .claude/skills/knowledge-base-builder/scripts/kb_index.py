@@ -58,7 +58,10 @@ def main(argv=None) -> int:
             "## Reading path", ""]
     for n, i in enumerate(order, 1):
         m = meta[i]
-        out.append(f"{n}. {link(i)} ({m.get('kind')}, {m.get('level')}): {str(m.get('summary', '')).strip()}")
+        rev = (f"; reviewed by {m['reviewed_by']}, {m.get('reviewed_on', '')}"
+               if m.get("status") == "reviewed" and m.get("reviewed_by") else "")
+        out.append(f"{n}. {link(i)} ({m.get('kind')}, {m.get('level')}{rev}): "
+                   f"{str(m.get('summary', '')).strip()}")
     tags: dict = collections.defaultdict(lambda: collections.defaultdict(list))
     for i, m in meta.items():
         for facet, vals in (m.get("tags") or {}).items():
@@ -73,7 +76,9 @@ def main(argv=None) -> int:
         out.append("")
     (kb / "INDEX.md").write_text("\n".join(out).rstrip() + "\n")
     (kb / "tags.json").write_text(json.dumps(
-        {i: {k: m.get(k) for k in ("title", "kind", "level", "status", "tags", "related", "_path")}
+        {i: {k: (str(m[k]) if k == "reviewed_on" and m.get(k) else m.get(k))
+             for k in ("title", "kind", "level", "status", "reviewed_by", "reviewed_on",
+                       "tags", "related", "_path")}
          for i, m in meta.items()}, indent=1, sort_keys=True))
     print(f"INDEX.md and tags.json: {len(meta)} pages, {words:,} words")
     return 0

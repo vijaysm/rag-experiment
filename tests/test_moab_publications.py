@@ -146,7 +146,9 @@ class Publications(unittest.TestCase):
               component: [imoab]
               topic: [comm-graph, field-transfer]
             sources: [moab:src/iMOAB.cpp]
-            status: checked
+            status: reviewed
+            reviewed_by: Jane Expert
+            reviewed_on: 2026-12-11
             ---
 
             # Communication graphs
@@ -158,12 +160,14 @@ class Publications(unittest.TestCase):
         self.assertTrue(chunks)
         c = chunks[0]
         self.assertEqual(c.kind, "doc")
-        self.assertNotIn("status: checked", c.text)  # frontmatter is not indexed as text
+        self.assertNotIn("status: reviewed", c.text)  # frontmatter is not indexed as text
+        self.assertEqual((c.meta["status"], c.meta["reviewed_by"], c.meta["reviewed_on"]),
+                         ("reviewed", "Jane Expert", "2026-12-11"))
         self.assertIn("Tags: comm-graph, field-transfer, imoab", c.text)
         self.assertIn("ParCommGraph", c.text)
         self.assertEqual(c.meta["id"], "comm-graphs")
         self.assertEqual(c.meta["tags"], ["component:imoab", "topic:comm-graph", "topic:field-transfer"])
-        self.assertEqual(c.start_line, 14)  # the heading's line in the file, frontmatter counted
+        self.assertEqual(c.start_line, 16)  # the heading's line in the file, frontmatter counted
 
     def test_plain_markdown_without_frontmatter_unchanged(self):
         docs = self.dir / "plain"

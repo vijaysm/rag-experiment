@@ -18,7 +18,9 @@ sources:
   - e3sm:driver-moab/cime_config/config_component_e3sm.xml
   - e3sm:driver-moab/cime_config/namelist_definition_drv.xml
 related: [overview, coverage-and-intersection, projection-weights, offline-maps, apply-weights-seq-map-map, pitfalls]
-status: checked
+status: reviewed
+reviewed_by: Vijay Mahadevan
+reviewed_on: 2026-12-11
 generated_by: claude (claude-opus-5-5, 2026-12-11)
 ---
 
@@ -114,7 +116,7 @@ In both the online branch and the same-grid branch, the source type follows
 With a pg2 atmosphere, everything is FV to FV. With a GLL atmosphere, the online map is
 continuous GLL (order 4) to FV, and the comments note the reverse direction does not work.
 
-## Vector map: comments and code disagree
+## Vector map uses the flux map
 
 With online maps, the vector mapper reuses the **flux** map:
 
@@ -128,7 +130,21 @@ With online maps, the vector mapper reuses the **flux** map:
 The trailing comment says "same map as Sa2o" and an earlier comment
 ([L630](https://github.com/E3SM-Project/E3SM/blob/5ac3d058fd9e/driver-moab/main/prep_ocn_mod.F90#L630-L630))
 says vectors use "the bilinear map option", but the assignment is to the flux (conservative)
-identifier. Needs expert review: which one is intended. See [pitfalls](pitfalls.md).
+identifier.
+
+Expert review (Vijay Mahadevan, 2026-12-11): the assignment is right and the comments are
+wrong. Vector maps should in general use flux maps, not scalar maps, because they have to be
+conserved. See [pitfalls](pitfalls.md).
+
+## Settings to change (expert review)
+
+Two settings in this setup differ from what the review recommends; both appear in the
+snippets above:
+
+- `nghlay = 1` should be `2` for the bilinear map (robustness on degenerate partitions);
+  see [coverage and intersection](coverage-and-intersection.md).
+- `fNoBubble = 1` should be `0` for BfB online maps; see
+  [projection weights](projection-weights.md).
 
 ## Related
 

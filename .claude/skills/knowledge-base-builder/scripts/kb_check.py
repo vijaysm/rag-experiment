@@ -164,6 +164,11 @@ def check_page(path: Path, kb: Path, cfg: dict, repos: Repos, ids: set[str]) -> 
         err(f"frontmatter: level {fm['level']!r} not in {sorted(LEVELS)}")
     if fm.get("status") and fm["status"] not in STATUSES:
         err(f"frontmatter: status {fm['status']!r} not in {sorted(STATUSES)}")
+    if fm.get("status") == "reviewed":
+        # "reviewed" is a person's sign-off: say who and when.
+        for k in ("reviewed_by", "reviewed_on"):
+            if not fm.get(k):
+                err(f"frontmatter: status reviewed needs {k}")
     vocab = cfg.get("vocabulary", {})
     tags = fm.get("tags") or {}
     if not isinstance(tags, dict):

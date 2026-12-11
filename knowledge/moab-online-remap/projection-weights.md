@@ -19,7 +19,9 @@ sources:
   - moab:src/iMOAB.cpp
   - e3sm:driver-moab/main/prep_ocn_mod.F90
 related: [coverage-and-intersection, a2o-map-setup, apply-weights-seq-map-map, pitfalls]
-status: checked
+status: reviewed
+reviewed_by: Vijay Mahadevan
+reviewed_on: 2026-12-11
 generated_by: claude (claude-opus-5-5, 2026-12-11)
 ---
 
@@ -64,7 +66,7 @@ ErrCode iMOAB_ComputeScalarProjectionWeights(
 | `disc_order_source/target` | polynomial order (1 for FV, 4 for np=4 GLL) | `nPin`, `nPout` |
 | `fv_method` | alternate algorithm, e.g. `"bilin"`, `"intbilin"`, `"delaunay"`; null = default | appended to `strMethod` |
 | `fMonotoneTypeID` | 0 none, 1 mono | 0 off; 2 and 3 add `mono2;`/`mono3;`; other values set `fMonotone` |
-| `fNoBubble` | see below | copied to `mapOptions.fNoBubble` |
+| `fNoBubble` | 0 = bubble on (required for BfB online maps); see below | copied to `mapOptions.fNoBubble` |
 | `fVolumetric`, `fInverseDistanceMap` | volumetric or inverse-distance map | add `volumetric;`/`invdist;` |
 | `fNoConservation` | ignore conservation | `fNoConservation` |
 | `fValidate` | check consistency and conservation after generation | runs `CheckMap`; costs collectives |
@@ -162,7 +164,7 @@ Then two maps on the same intersection application, differing only in identifier
 - **Source discretization** follows `atm_pg_active`: FV order 1 with `GLOBAL_ID` on the
   pg2 grid, else continuous GLL order 4 with `GLOBAL_DOFS`. The target is always FV.
 
-## Bubble: the header and the driver disagree
+## Bubble: the driver should turn it on
 
 The header documents `fNoBubble` like this:
 
@@ -176,10 +178,12 @@ The header documents `fNoBubble` like this:
 ```
 
 but every `prep_*_mod.F90` file at the pinned E3SM commit sets `fNoBubble = 1`
-(for example the a2o block above). On the FV-to-FV pg2 path the bubble does not enter
-(it concerns GLL nodal areas); on the GLL path (`dm1 = "cgll"`) it may. Needs expert
-review: whether the header statement or the driver value is out of date. See
-[pitfalls](pitfalls.md).
+(for example the a2o block above).
+
+Expert review (Vijay Mahadevan, 2026-12-11): the header is right. Online maps in E3SM must
+pass `fNoBubble = 0` (bubble on), which is what makes the online map computation
+bit-for-bit reproducible; never use `fNoBubble = 1` when BfB is to be preserved. The driver
+value is the one to change. See [pitfalls](pitfalls.md).
 
 ## When the coverage is too thin
 
@@ -206,7 +210,9 @@ actionable message naming the ghost-layer call:
 ```
 
 So if the driver's one ghost layer ever proves too thin for `bilin`, the run aborts at
-initialization with this message rather than producing a wrong map. (The comment just
+initialization with this message rather than producing a wrong map. Expert review
+recommends 2 layers for bilinear maps to avoid this on degenerate partitions (see
+[coverage and intersection](coverage-and-intersection.md)). (The comment just
 above this code lists intbilin with 3 layers, while the code and the header use 2.)
 
 ## Pitfalls

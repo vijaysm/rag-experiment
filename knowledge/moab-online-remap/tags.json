@@ -11,7 +11,9 @@
    "apply-weights-seq-map-map",
    "pitfalls"
   ],
-  "status": "checked",
+  "reviewed_by": "Vijay Mahadevan",
+  "reviewed_on": "2026-12-11",
+  "status": "reviewed",
   "tags": {
    "component": [
     "e3sm-driver",
@@ -43,6 +45,8 @@
    "offline-maps",
    "comm-graphs"
   ],
+  "reviewed_by": null,
+  "reviewed_on": null,
   "status": "checked",
   "tags": {
    "component": [
@@ -72,6 +76,8 @@
    "coverage-and-intersection",
    "a2o-map-setup"
   ],
+  "reviewed_by": null,
+  "reviewed_on": null,
   "status": "checked",
   "tags": {
    "component": [
@@ -100,7 +106,9 @@
    "a2o-map-setup",
    "pitfalls"
   ],
-  "status": "checked",
+  "reviewed_by": "Vijay Mahadevan",
+  "reviewed_on": "2026-12-11",
+  "status": "reviewed",
   "tags": {
    "component": [
     "imoab",
@@ -128,6 +136,8 @@
    "imoab-apps-and-ids",
    "apply-weights-seq-map-map"
   ],
+  "reviewed_by": null,
+  "reviewed_on": null,
   "status": "checked",
   "tags": {
    "component": [
@@ -151,6 +161,8 @@
   "related": [
    "overview"
   ],
+  "reviewed_by": null,
+  "reviewed_on": null,
   "status": "checked",
   "tags": {
    "component": [
@@ -177,6 +189,8 @@
    "comm-graphs",
    "field-exchange"
   ],
+  "reviewed_by": null,
+  "reviewed_on": null,
   "status": "checked",
   "tags": {
    "component": [
@@ -203,6 +217,8 @@
    "comm-graphs",
    "field-exchange"
   ],
+  "reviewed_by": null,
+  "reviewed_on": null,
   "status": "checked",
   "tags": {
    "component": [
@@ -231,6 +247,8 @@
    "apply-weights-seq-map-map",
    "comm-graphs"
   ],
+  "reviewed_by": null,
+  "reviewed_on": null,
   "status": "checked",
   "tags": {
    "component": [
@@ -262,6 +280,8 @@
    "a2o-map-setup",
    "apply-weights-seq-map-map"
   ],
+  "reviewed_by": null,
+  "reviewed_on": null,
   "status": "checked",
   "tags": {
    "component": [
@@ -293,7 +313,9 @@
    "a2o-map-setup",
    "apply-weights-seq-map-map"
   ],
-  "status": "checked",
+  "reviewed_by": "Vijay Mahadevan",
+  "reviewed_on": "2026-12-11",
+  "status": "reviewed",
   "tags": {
    "component": [
     "e3sm-driver",
@@ -311,7 +333,7 @@
     "comm-graph"
    ]
   },
-  "title": "Pitfalls and open questions in MOAB online remapping"
+  "title": "Pitfalls in MOAB online remapping, with expert resolutions"
  },
  "projection-weights": {
   "_path": "projection-weights.md",
@@ -323,7 +345,9 @@
    "apply-weights-seq-map-map",
    "pitfalls"
   ],
-  "status": "checked",
+  "reviewed_by": "Vijay Mahadevan",
+  "reviewed_on": "2026-12-11",
+  "status": "reviewed",
   "tags": {
    "component": [
     "imoab",

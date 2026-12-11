@@ -95,4 +95,5 @@ application under an identifier such as `bilinear_a2o` or `flux_a2o`.
 ## Related
 
 - [Glossary](glossary.md): app ids, contexts, coverage, DoF tags, pg2, CAAS.
-- [Pitfalls](pitfalls.md): what goes wrong and where the code and documentation disagree.
+- [Pitfalls](pitfalls.md): what goes wrong, where the code and documentation disagree, and
+  the expert resolutions (2 ghost layers for bilinear, `fNoBubble = 0`, flux maps for vectors).

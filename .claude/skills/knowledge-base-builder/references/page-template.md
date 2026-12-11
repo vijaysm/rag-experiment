@@ -21,6 +21,8 @@ sources:                            # repo:path at the pinned rev (or URLs / doi
   - moab:src/moab/IntxMesh/IntxUtils.hpp
 related: [imoab-intersection, imoab-comm-graph]
 status: draft                       # draft -> checked (passes kb_check) -> reviewed (by a person)
+# reviewed_by: Jane Expert          # required with status: reviewed
+# reviewed_on: 2026-12-11
 generated_by: claude (model, date)  # provenance of the text
 ---
 

@@ -71,7 +71,8 @@ def _kb_page_meta(fm: dict) -> tuple[dict, str]:
     tags = fm.get("tags") or {}
     flat = sorted({f"{facet}:{v}" for facet, vals in tags.items()
                    for v in (vals if isinstance(vals, list) else [vals])}) if isinstance(tags, dict) else []
-    meta = {k: fm[k] for k in ("id", "kind", "level", "status", "summary") if fm.get(k)}
+    meta = {k: str(fm[k]) if k == "reviewed_on" else fm[k]
+            for k in ("id", "kind", "level", "status", "summary", "reviewed_by", "reviewed_on") if fm.get(k)}
     if flat:
         meta["tags"] = flat
     if fm.get("sources"):

@@ -184,6 +184,8 @@ dictated by the active columns on respective tasks"
 - The vector map (`atm2ocn_vmapname`) is loaded only in the offline branch; with online
   maps the vector mapper reuses the flux map identifier (`wgtIdVa2o = wgtIdFa2o`,
   [L679-L681](https://github.com/E3SM-Project/E3SM/blob/5ac3d058fd9e/driver-moab/main/prep_ocn_mod.F90#L679-L681)).
+  That is intended: vector maps should use flux maps because they have to be conserved
+  (expert review, see [pitfalls](pitfalls.md)).
 - An `idmap` entry for a grid pair that is not the same grid aborts the run; check
   `seq_maps.rc` when the abort names a map key.
 - `iMOAB_LoadMapFile` contains a `FIXME` comment about reading one map and computing
