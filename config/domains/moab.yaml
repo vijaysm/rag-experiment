@@ -81,6 +81,16 @@ sources:
     type: local_docs
     local_path: data/manuscripts
 
+  # Source-grounded notes written with the knowledge-base-builder skill: one page per
+  # concept, snippets checked against pinned E3SM/MOAB commits (see knowledge/*/kb.yaml).
+  # INDEX.md and _map.md are generated or planning files and stay out of the index.
+  - name: knowledge
+    type: local_docs
+    local_path: knowledge
+    acl_group: public
+    include: ["**/*.md"]
+    exclude: ["**/INDEX.md", "**/_*.md"]
+
   # MOAB Doxygen documentation - crawled and versioned daily
   # Covers User's Guide, Tools (mbconvert, mbtempest, etc.), iMOAB, metadata conventions
   - name: moab-docs

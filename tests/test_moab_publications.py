@@ -132,6 +132,50 @@ class Publications(unittest.TestCase):
         self.assertEqual(c.cite, "Alice Example (2021). Remapping notes for testing. Test Journal. "
                                  "https://doi.org/10.0000/fixture.1")
 
+    def test_knowledge_page_frontmatter_becomes_meta(self):
+        kb = self.dir / "knowledge"
+        kb.mkdir()
+        (kb / "comm-graphs.md").write_text(textwrap.dedent("""\
+            ---
+            id: comm-graphs
+            title: Communication graphs
+            summary: How iMOAB matches GLOBAL_ID values between two applications.
+            kind: concept
+            level: intermediate
+            tags:
+              component: [imoab]
+              topic: [comm-graph, field-transfer]
+            sources: [moab:src/iMOAB.cpp]
+            status: checked
+            ---
+
+            # Communication graphs
+
+            ParCommGraph objects are built by a hashed rendezvous.
+            """))
+        src = SourceConfig(name="knowledge", type="local_docs", local_path=kb, include=["**/*.md"])
+        chunks = list(ingest_local_docs(src, "moab"))
+        self.assertTrue(chunks)
+        c = chunks[0]
+        self.assertEqual(c.kind, "doc")
+        self.assertNotIn("status: checked", c.text)  # frontmatter is not indexed as text
+        self.assertIn("Tags: comm-graph, field-transfer, imoab", c.text)
+        self.assertIn("ParCommGraph", c.text)
+        self.assertEqual(c.meta["id"], "comm-graphs")
+        self.assertEqual(c.meta["tags"], ["component:imoab", "topic:comm-graph", "topic:field-transfer"])
+        self.assertEqual(c.start_line, 14)  # the heading's line in the file, frontmatter counted
+
+    def test_plain_markdown_without_frontmatter_unchanged(self):
+        docs = self.dir / "plain"
+        docs.mkdir()
+        (docs / "a.md").write_text("---\n\n# Title\nbody text here\n")  # a rule, not frontmatter
+        src = SourceConfig(name="plain", type="local_docs", local_path=docs, include=["**/*.md"])
+        chunks = list(ingest_local_docs(src, "e3sm"))
+        self.assertTrue(chunks)
+        for c in chunks:
+            self.assertEqual(c.kind, "paper")
+            self.assertNotIn("Page:", c.text)
+
 
 if __name__ == "__main__":
     unittest.main()

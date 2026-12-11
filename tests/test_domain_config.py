@@ -15,9 +15,12 @@ class MoabDomainTest(unittest.TestCase):
 
     def test_sources(self):
         self.assertEqual([s.name for s in self.cfg.sources],
-                         ["moab", "tempestremap", "mct", "e3sm", "manuscripts", "moab-docs", "sigma-site",
-                          "moab-papers", "moab-confluence", "sigma-wordpress"])
+                         ["moab", "tempestremap", "mct", "e3sm", "manuscripts", "knowledge", "moab-docs",
+                          "sigma-site", "moab-papers", "moab-confluence", "sigma-wordpress"])
         for s in self.cfg.sources:
+            if s.name == "knowledge":  # written pages, tracked in the repository
+                self.assertEqual(s.local_path, REPO / "knowledge")
+                continue
             self.assertTrue(s.local_path.is_relative_to(REPO / "data"), s.name)
             if s.type == "git_repo" and s.name != "e3sm":
                 self.assertEqual(s.local_path.parent, REPO / "data" / "sources")

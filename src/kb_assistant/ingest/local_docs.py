@@ -47,6 +47,40 @@ def _sidecar(path) -> tuple[dict, str]:
     return {"citation": cite, "doi": m.get("doi", "")}, (doi_url(m["doi"]) if m.get("doi") else m.get("url", ""))
 
 
+def _frontmatter(lines: list[str]) -> dict:
+    """YAML frontmatter of a Markdown page (the knowledge-base page format), or {}.
+    The frontmatter lines are blanked in place so line numbers stay those of the file."""
+    if not lines or lines[0].strip() != "---":
+        return {}
+    for end in range(1, len(lines)):
+        if lines[end].strip() == "---":
+            try:
+                fm = yaml.safe_load("\n".join(lines[1:end])) or {}
+            except yaml.YAMLError as e:
+                log.warning("unreadable frontmatter, kept as text: %s", e)
+                return {}
+            if not isinstance(fm, dict):
+                return {}
+            lines[: end + 1] = [""] * (end + 1)
+            return fm
+    return {}
+
+
+def _kb_page_meta(fm: dict) -> tuple[dict, str]:
+    """Chunk meta and a one-line header for retrieval from knowledge-base frontmatter."""
+    tags = fm.get("tags") or {}
+    flat = sorted({f"{facet}:{v}" for facet, vals in tags.items()
+                   for v in (vals if isinstance(vals, list) else [vals])}) if isinstance(tags, dict) else []
+    meta = {k: fm[k] for k in ("id", "kind", "level", "status", "summary") if fm.get(k)}
+    if flat:
+        meta["tags"] = flat
+    if fm.get("sources"):
+        meta["sources"] = list(fm["sources"])
+    words = sorted({t.split(":", 1)[1] for t in flat})
+    header = f"Page: {fm.get('title', '')}" + (f" | Tags: {', '.join(words)}" if words else "")
+    return meta, header
+
+
 def _is_scanned_pdf(pages: list[str]) -> bool:
     # If >70% pages have <200 chars, likely scanned
     if not pages:
@@ -91,6 +125,9 @@ def ingest_local_docs(src: SourceConfig, domain: str):
                 )
             continue
         lines = abs_path.read_text(errors="replace").splitlines()
+        fm = _frontmatter(lines) if rel.endswith(".md") else {}
+        page_meta, page_header = _kb_page_meta(fm) if fm else ({}, "")
+        kind = "doc" if fm else "paper"
         spans = (
             split_markdown(lines, abs_path.stem)
             if rel.endswith(".md")
@@ -100,10 +137,12 @@ def ingest_local_docs(src: SourceConfig, domain: str):
             body = "\n".join(lines[sp.start - 1 : sp.end]).strip()
             if body:
                 enriched = enrich_text(rel, sp.title, body)
+                if page_header:
+                    enriched = f"{page_header}\n{enriched}"
                 yield Chunk(
                     domain=domain,
                     source=src.name,
-                    kind="paper",
+                    kind=kind,
                     path=rel,
                     title=sp.title,
                     text=enriched,
@@ -111,5 +150,5 @@ def ingest_local_docs(src: SourceConfig, domain: str):
                     end_line=sp.end,
                     url=side_url or f"file://{abs_path}",
                     acl_group=src.acl_group,
-                    meta=dict(side_meta),
+                    meta={**side_meta, **page_meta},
                 )

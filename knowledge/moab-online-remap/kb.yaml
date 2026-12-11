@@ -1,0 +1,31 @@
+title: Online remapping in the E3SM MOAB coupler
+intro: >-
+  How E3SM's MOAB-based coupler (driver-moab) moves component meshes and fields to the
+  coupler, builds intersection meshes, computes or loads remapping weights, and applies
+  them at run time, using MOAB's iMOAB interface. Written from the code at the pinned
+  commits below; every quoted snippet is checked against them. Pilot of the
+  knowledge-base-builder skill, focused on the atmosphere-to-ocean path.
+use: [reading, retrieval]
+repos:
+  e3sm:
+    path: ../../data/repos/E3SM
+    url: https://github.com/E3SM-Project/E3SM
+    rev: 5ac3d058fd9eb9f937ca707f3438dd6be7aaa77a
+    license: BSD-3-Clause
+  moab:
+    path: ../../data/sources/moab
+    url: https://github.com/sigma-toolkit/moab
+    rev: 007ad16654c524f237ea1ab405414c875168ac1e
+    license: LGPL-3.0
+vocabulary:
+  component: [e3sm-driver, imoab, tempestremap, cime-config]
+  topic: [online-remapping, offline-maps, mesh-migration, comm-graph, coverage,
+          intersection, projection-weights, apply-weights, normalization, field-transfer,
+          app-registration, nonlinear-remap, configuration]
+  language: [fortran, cpp, xml]
+required_facets: [component, topic]
+symbols:
+  patterns: ['iMOAB_\w+', 'seq_map_\w+', 'prep_ocn_\w+', 'cplcomp_moab_\w+', 'moab_map_\w+',
+             'component_exch_moab', 'moab_send_mesh', 'moab_receive_mesh']
+  repos: [e3sm, moab]
+reading_order: [overview, glossary]
