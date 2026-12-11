@@ -306,8 +306,10 @@ class Store:
             "SELECT DISTINCT source FROM chunks WHERE domain=? UNION SELECT source FROM sources WHERE domain=?",
             (domain, domain))}
 
-    def clear_facts(self, domain: str) -> None:
-        self.db.execute("DELETE FROM facts WHERE domain=?", (domain,))
+    def clear_facts(self, domain: str, keep_kinds: tuple[str, ...] = ()) -> None:
+        marks = ",".join("?" * len(keep_kinds))
+        self.db.execute(f"DELETE FROM facts WHERE domain=?{f' AND kind NOT IN ({marks})' if keep_kinds else ''}",
+                        (domain, *keep_kinds))
 
     def add_facts(self, domain: str, facts, version: str | dict[str, str]) -> None:
         """version: one string for every fact, or a map from a fact's source to its version."""

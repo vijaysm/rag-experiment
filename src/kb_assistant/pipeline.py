@@ -155,6 +155,9 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
     doc_root = ctx.root(doc_source) if ctx and doc_source in ctx.sources else None
     linker = _DocLinker(apidocs, doc_source, doc_root)
     report: dict = {"sources": {}}
+    # A partial ingest on a machine without the API-docs cache (a copied index, a fresh
+    # worktree) keeps the docs facts and version it already has; a full ingest drops them.
+    keep_apidocs = bool(only) and bool(cfg.apidocs) and not apidocs.available
     for src in cfg.sources:
         if only and src.name not in only:
             continue
@@ -192,7 +195,10 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
         # Facts span sources (call sites, driver pairs), so they are always rebuilt as a whole.
         facts, report["extractors"] = run_extractors(ctx, cfg.structured)
         versions = {name: repo_revision(ctx.root(name))[1] for name in ctx.sources}
-        store.clear_facts(cfg.name)
+        store.clear_facts(cfg.name, keep_kinds=("api_doc",) if keep_apidocs else ())
+        if keep_apidocs:
+            report["kept"] = "api_doc facts (API-docs cache missing)"
+            log.warning("API-docs cache missing: keeping the index's api_doc facts (partial ingest)")
         store.add_facts(cfg.name, facts, versions)
         for src in cfg.sources:
             store.clear_source(cfg.name, f"{src.name}:facts")
@@ -228,7 +234,8 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
         report["apidocs"] = {"available": apidocs.available, "version": apidocs.version}
         report["doc_url"] = {"resolved": linker.resolved, "unresolved": linker.unresolved}
         # The docs version is kept with the sources so the index can say which docs its links point to.
-        store.forget_source(cfg.name, "apidocs")
+        if not keep_apidocs:
+            store.forget_source(cfg.name, "apidocs")
         if apidocs.available:
             store.record_source(cfg.name, "apidocs", apidocs.version, 0)
     store.commit()

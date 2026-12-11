@@ -84,6 +84,14 @@ class EndToEnd(_Ingested):
         ingest_domain(fixture_domain(self.dirs, apidocs=False), self.store)
         self.assertNotIn("apidocs", {s["source"] for s in self.store.stats()["sources"]})
 
+    def test_partial_ingest_without_apidocs_cache_keeps_api_doc_facts(self):
+        before = self.store.stats()["facts"].get("api_doc", 0)
+        self.assertGreater(before, 0)
+        rep = ingest_domain(fixture_domain(self.dirs, apidocs=False), self.store, only=["mct"])
+        self.assertEqual(self.store.stats()["facts"].get("api_doc", 0), before)
+        self.assertIn("kept", rep)
+        self.assertIn("apidocs", {s["source"] for s in self.store.stats()["sources"]})
+
     def test_excluded_and_contains(self):
         self.assertEqual(self.chunks("moab", "test/unrelated.cpp"), [])
         self.assertEqual(self.chunks("e3sm", "components/eam/src/physics/zm_conv.F90"), [])
