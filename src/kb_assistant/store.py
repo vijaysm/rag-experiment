@@ -112,6 +112,34 @@ class Hit:
     score: float
 
 
+MAX_PER_DOC = 2  # default cap of chunks from one document in a result list; KB_MAX_PER_DOC overrides
+
+
+def _doc_key(c: Chunk) -> str:
+    """The document a chunk belongs to: one file of one source (a page, a source file, a PDF)."""
+    return f"{c.source.removesuffix(':facts')}|{c.path}" if c.path else c.id
+
+
+def cap_per_document(hits: list[Hit], cap: int) -> list[Hit]:
+    """Keep the order but let at most `cap` chunks of one document into the leading results;
+    the rest move behind every other document's chunks rather than being dropped, so a
+    short result list is still filled. Facts and paper pages are not capped: a fact is its own
+    record, and each PDF page is a separately cited passage (capping a paper at two pages
+    lost papers_seed answers on its third and fourth pages). cap <= 0 turns this off."""
+    if cap <= 0:
+        return hits
+    seen: dict[str, int] = {}
+    head, tail = [], []
+    for h in hits:
+        if h.chunk.kind in ("fact", "paper"):
+            head.append(h)
+            continue
+        key = _doc_key(h.chunk)
+        seen[key] = seen.get(key, 0) + 1
+        (head if seen[key] <= cap else tail).append(h)
+    return head + tail
+
+
 def expand_synonyms(q: str) -> list[str]:
     """Return extra query variants from synonym map (lowercased)."""
     ql = q.lower()
@@ -490,11 +518,16 @@ class Store:
         except Exception:
             return sorted(hits, key=lambda h: -h.score)[:k]
 
-    def search(self, query, k=8, embedder=None, rrf_k=60, rerank: bool | None = None, **filters) -> list[Hit]:
+    def search(self, query, k=8, embedder=None, rrf_k=60, rerank: bool | None = None,
+               max_per_doc: int | None = None, **filters) -> list[Hit]:
         """Hybrid search fused by reciprocal rank over several lanes:
         exact identifier facts, BM25 over prose (docs/papers), BM25 over everything,
-        and dense vectors when an embedder is configured. Optionally rerank top candidates."""
+        and dense vectors when an embedder is configured. Optionally rerank top candidates.
+        At most `max_per_doc` chunks of one document lead the results (default MAX_PER_DOC,
+        or KB_MAX_PER_DOC; 0 turns the cap off), so one long page cannot fill the top k."""
         import os
+        if max_per_doc is None:
+            max_per_doc = int(os.environ.get("KB_MAX_PER_DOC", MAX_PER_DOC))
         n = max(50, k * 5)
         lists = [self.search_bm25(query, k=n, **filters)]
         if not filters.get("kind"):
@@ -526,11 +559,11 @@ class Store:
                 s, c = fused.get(key, (0.0, h.chunk))
                 fused[key] = (s + 1.0 / (rrf_k + rank + 1), c)
         ranked = sorted(fused.values(), key=lambda t: -t[0])
-        hits = [Hit(c, s) for s, c in ranked]
+        hits = cap_per_document([Hit(c, s) for s, c in ranked], max_per_doc)
         do_rerank = rerank if rerank is not None else bool(os.environ.get("KB_RERANK_MODEL"))
         if do_rerank and hits:
             top_n = min(len(hits), max(20, k * 3))
-            hits = self.rerank(query, hits[:top_n], k=k)
+            hits = cap_per_document(self.rerank(query, hits[:top_n], k=top_n), max_per_doc)
         return hits[:k]
 
     @staticmethod

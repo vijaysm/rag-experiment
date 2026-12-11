@@ -33,3 +33,23 @@ def test_eval_yaml_values_are_kept_as_written(tmp_path, capsys):
                   "  expect_text: [1.0e-3, 010, yes, 1_000]\n")
     run_eval(Store(tmp_path / "kb.sqlite"), str(ev), k=3)
     assert "OK " in capsys.readouterr().out
+
+
+def _page(text, sources, path="moab-online-remap/apply-weights.md"):
+    return SimpleNamespace(chunk=SimpleNamespace(text=text, path=path, meta={"sources": sources}))
+
+
+def test_knowledge_page_citing_expected_file_counts():
+    from kb_assistant.evaluate import _match
+    item = {"expect_paths": ["driver-moab/main/seq_map_mod.F90"], "expect_text": ["seq_map_map"]}
+    page = _page("seq_map_map sends the fields to the intersection app",
+                 ["e3sm:driver-moab/main/seq_map_mod.F90", "moab:src/moab/iMOAB.h"])
+    assert _match(page, item) == "page"
+    assert _match(_hit("seq_map_map applies", path="driver-moab/main/seq_map_mod.F90"), item) == "path"
+
+
+def test_knowledge_page_needs_the_expected_text_and_file():
+    from kb_assistant.evaluate import _match
+    item = {"expect_paths": ["driver-moab/main/seq_map_mod.F90"], "expect_text": ["seq_map_map"]}
+    assert _match(_page("normalization by norm8wt", ["e3sm:driver-moab/main/seq_map_mod.F90"]), item) is None
+    assert _match(_page("seq_map_map is called", ["e3sm:driver-moab/main/prep_ocn_mod.F90"]), item) is None

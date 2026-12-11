@@ -37,11 +37,30 @@ def load_items(path: str) -> list[dict]:
         return yaml.load(f, Loader=yaml.BaseLoader) or []
 
 
-def _ok(hit, item) -> bool:
+def _cited_paths(c) -> list[str]:
+    """Paths a knowledge-base page says it was written from (frontmatter `sources`, each
+    `repo:path`). A page chunk that names the expected file there and holds the expected
+    text answers the question as well as the file's own chunk does."""
+    srcs = (getattr(c, "meta", None) or {}).get("sources") or []
+    return [str(s).split(":", 1)[-1] for s in srcs] if isinstance(srcs, list) else []
+
+
+def _match(hit, item) -> str | None:
+    """'path' when the hit is the expected file, 'page' when it is a knowledge-base page
+    written from it, None otherwise; either way the chunk must hold every expect_text."""
     c = hit.chunk
-    if item.get("expect_paths") and not any(p in c.path for p in item["expect_paths"]):
-        return False
-    return all(str(t).lower() in c.text.lower() for t in item.get("expect_text", []))
+    if not all(str(t).lower() in c.text.lower() for t in item.get("expect_text", [])):
+        return None
+    want = item.get("expect_paths")
+    if not want or any(p in c.path for p in want):
+        return "path"
+    if any(p in cited for p in want for cited in _cited_paths(c)):
+        return "page"
+    return None
+
+
+def _ok(hit, item) -> bool:
+    return _match(hit, item) is not None
 
 
 def _dcg(ranks: list[int | None], k: int) -> float:
@@ -61,10 +80,14 @@ def run_eval(store: Store, path: str, k: int = 8, embedder=None, domain: str | N
     ndcg_sum = 0.0
     prec_sum = 0.0
     ranks: list[int | None] = []
+    via_page = 0
     for item in items:
         hits = store.search(item["question"], k=k, embedder=embedder,
                             domain=item.get("domain", domain))
-        rank = next((i for i, h in enumerate(hits, 1) if _ok(h, item)), None)
+        found_by = next(((i, m) for i, h in enumerate(hits, 1) if (m := _match(h, item))), None)
+        rank = found_by[0] if found_by else None
+        page = bool(found_by) and found_by[1] == "page"
+        via_page += page
         ranks.append(rank)
         cat = item.get("category", "general")
         by_cat[cat][1] += 1
@@ -74,11 +97,14 @@ def run_eval(store: Store, path: str, k: int = 8, embedder=None, domain: str | N
             ndcg_sum += 1.0 / math.log2(rank + 1)
             prec_sum += 1.0 / rank  # P@rank for single relevant = 1/rank; avg over k approximated
         # also compute P@k: 1/k if found within k else 0 for single relevant
-        print(f"{'OK ' if rank else 'MISS'} rank={rank or '-':<3} {item['id']}: {item['question']}")
+        print(f"{'OK ' if rank else 'MISS'} rank={rank or '-':<3} {item['id']}: {item['question']}"
+              + ("  [via knowledge page]" if page else ""))
     total = sum(v[1] for v in by_cat.values())
     found = sum(v[0] for v in by_cat.values())
     # nDCG: IDCG for single relevant is 1.0, so DCG == nDCG
     print(f"\nrecall@{k}: {found}/{total} = {found / max(total, 1):.3f}   MRR: {mrr / max(total, 1):.3f}   nDCG@{k}: {ndcg_sum / max(total, 1):.3f}   P@{k}: {found / max(total,1) / k:.3f} (single-relevant)")
+    if via_page:
+        print(f"  of which {via_page} found through a knowledge-base page citing the expected file")
     for cat, (f, t) in sorted(by_cat.items()):
         print(f"  {cat:<16} {f}/{t} recall={f/max(t,1):.2f}")
     # Also show histogram of ranks

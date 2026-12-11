@@ -190,3 +190,42 @@ class VectorSearchTest(unittest.TestCase):
         self.assertEqual(self.paths(k=3), ["b.md", "c.md"])
         self.store.add_vectors([self.chunks[2].id], self.np.array([[2, 0]], dtype=self.np.float32))
         self.assertEqual(self.paths(k=1), ["c.md"])
+
+
+class CapPerDocument(unittest.TestCase):
+    def _hits(self, paths, kind="doc"):
+        from kb_assistant.chunking import Chunk
+        from kb_assistant.store import Hit
+        return [Hit(Chunk(domain="d", source="s", kind=kind, path=p, title=f"{p}#{i}", text="t",
+                          start_line=i + 1, end_line=i + 1), 1.0 / (i + 1)) for i, p in enumerate(paths)]
+
+    def test_extra_chunks_of_one_document_move_behind_others(self):
+        from kb_assistant.store import cap_per_document
+        hits = self._hits(["a.md", "a.md", "a.md", "b.F90", "a.md", "c.h"])
+        out = [h.chunk.title for h in cap_per_document(hits, 2)]
+        self.assertEqual(out, ["a.md#0", "a.md#1", "b.F90#3", "c.h#5", "a.md#2", "a.md#4"])
+
+    def test_cap_off_and_facts_uncapped(self):
+        from kb_assistant.store import cap_per_document
+        hits = self._hits(["a.md", "a.md", "a.md"])
+        self.assertEqual(cap_per_document(hits, 0), hits)
+        for kind in ("fact", "paper"):
+            same = self._hits(["x"] * 3, kind=kind)
+            self.assertEqual(cap_per_document(same, 1), same)
+
+    def test_search_applies_the_cap(self):
+        from kb_assistant.chunking import Chunk
+        with tempfile.TemporaryDirectory() as d:
+            s = Store(Path(d) / "kb.sqlite")
+            s.add_chunks([Chunk(domain="d", source="s", kind="doc", path="long.md", title=f"part {i}",
+                                text="coverage mesh intersection on the sphere", start_line=i * 10 + 1,
+                                end_line=i * 10 + 9) for i in range(5)]
+                         + [Chunk(domain="d", source="s", kind="code", path="iMOAB.cpp", title="intx",
+                                  text="ComputeMeshIntersectionOnSphere coverage mesh intersection",
+                                  start_line=1, end_line=9)])
+            s.commit()
+            top = [h.chunk.path for h in s.search("coverage mesh intersection", k=3, max_per_doc=2)]
+            self.assertEqual(sorted(top), ["iMOAB.cpp", "long.md", "long.md"])
+            uncapped = [h.chunk.path for h in s.search("coverage mesh intersection", k=6, max_per_doc=0)]
+            self.assertEqual(uncapped.count("long.md"), 5)
+            s.db.close()
