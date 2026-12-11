@@ -43,6 +43,12 @@ class Units(unittest.TestCase):
                          [(1, 1, False), (1, 2, False), (4, 6, True), (7, 8, True), (9, 10, True)])
         self.assertEqual(us[1].text, "Second one\nwraps onto a new line.")
 
+    def test_lines_holding_newlines_keep_line_numbers_in_range(self):
+        # HTML converted to Markdown can give one list element with embedded newlines.
+        lines = ["Intro.\nStill the first element. More here.", "Second element. And more."]
+        us = sc.units(lines, 1, 2)
+        self.assertEqual([(u.start, u.end) for u in us], [(1, 1), (1, 1), (1, 1), (2, 2), (2, 2)])
+
 
 class Grouping(unittest.TestCase):
     def test_cut_falls_at_the_topic_shift(self):

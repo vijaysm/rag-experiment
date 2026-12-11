@@ -116,12 +116,11 @@ def units(lines: list[str], start: int, end: int) -> list[Unit]:
 
 def _paragraph_units(lines: list[str], a: int, b: int) -> list[Unit]:
     text = "\n".join(lines[a - 1:b])
-    # Line of each character offset, to give every sentence its line range.
-    line_at, ln = [], a
-    for ch in text:
-        line_at.append(ln)
-        if ch == "\n":
-            ln += 1
+    # Line of each character offset, to give every sentence its line range. Count by list
+    # element, not by newline: lines converted from HTML may themselves contain newlines.
+    line_at = []
+    for ln in range(a, b + 1):
+        line_at.extend([ln] * (len(lines[ln - 1]) + 1))  # + the joining newline
     out, pos = [], 0
     for sent in _split_sentences(text):
         body = sent.strip()
