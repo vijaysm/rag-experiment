@@ -15,6 +15,8 @@ KB_LLM_BASE_URL is the same as KB_LLM_URL.
 
 from __future__ import annotations
 
+import functools
+
 import os
 import re
 
@@ -28,12 +30,20 @@ answer, say you don't know and suggest where to ask. Show shell commands
 (create_newcase, xmlchange, case.submit, ...) in code blocks but never claim to
 have run them. Mention the E3SM version a passage comes from when it matters."""
 
-def _estimate_tokens(text: str) -> int:
+@functools.lru_cache(maxsize=1)
+def _cl100k():
+    """tiktoken's encoding, or None. Loaded once: on a node without internet its first use
+    waits for a vocabulary download to fail, which must not repeat on every call."""
     try:
         import tiktoken
-        return len(tiktoken.get_encoding("cl100k_base").encode(text))
+        return tiktoken.get_encoding("cl100k_base")
     except Exception:
-        return len(text) // 4
+        return None
+
+
+def _estimate_tokens(text: str) -> int:
+    enc = _cl100k()
+    return len(enc.encode(text)) if enc is not None else len(text) // 4
 
 
 def format_context(hits: list[Hit], max_chars: int | None = None, max_tokens: int | None = None) -> str:

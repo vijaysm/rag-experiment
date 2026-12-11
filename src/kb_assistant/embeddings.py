@@ -8,6 +8,7 @@ Backends, chosen by environment variables:
                                         e.g. KB_EMBED_MODEL=google/embeddinggemma-300m
   KB_EMBED_INSTRUCTION=1                prepend BGE instruction prefixes (default on for bge)
   KB_EMBED_BATCH=32                     batch size
+  KB_EMBED_MAX_TOKENS=512               tokens kept per text (the head: title and summary)
 """
 
 from __future__ import annotations
@@ -28,30 +29,16 @@ def _needs_instruction(model: str) -> bool:
     return any(k in m for k in ["bge", "e5", "gte", "instructor"])
 
 
-def _truncate_for_model(texts: list[str], model: str, max_tokens: int = 512) -> list[str]:
-    """Try token-aware truncation; fall back to char cap."""
-    try:
-        import tiktoken
-        enc = tiktoken.get_encoding("cl100k_base")
-        out: list[str] = []
-        for t in texts:
-            ids = enc.encode(t)
-            if len(ids) > max_tokens * 4:  # rough char budget before tokenizing fully
-                ids = ids[: max_tokens * 4]
-            # Proper truncation
-            ids = enc.encode(t)
-            if len(ids) > 8192:  # hard safety for bge-m3 8192 limit
-                ids = ids[:8192]
-                t = enc.decode(ids)
-            elif len(ids) > max_tokens:
-                # keep head; for docs we want first 512 tokens which contain title/summary
-                ids = ids[:max_tokens]
-                t = enc.decode(ids)
-            out.append(t)
-        return out
-    except Exception:
-        # Fallback: char budget ~ 8000 chars ~ 1500 tokens
-        return [t[:8000] for t in texts]
+def _truncate_chars(texts: list[str], max_tokens: int) -> list[str]:
+    """A character cap (about 4 characters per token). It bounds what a remote endpoint
+    receives and spares the local tokenizer megabyte-long strings; the local model then
+    truncates exactly with its own tokenizer (max_seq_length).
+
+    Earlier code counted tokens with tiktoken's cl100k_base, which downloads its vocabulary
+    on first use: on a compute node without internet every batch waited for that download
+    to time out, and embedding 94,000 chunks would have taken days."""
+    cap = max_tokens * 4
+    return [t[:cap] for t in texts]
 
 
 class Embedder:
@@ -64,11 +51,13 @@ class Embedder:
             else:
                 use_instruction = _needs_instruction(model)
         self.use_instruction = use_instruction
+        self.max_tokens = int(os.environ.get("KB_EMBED_MAX_TOKENS", "512"))
         self._st = None
         if not url:
             from sentence_transformers import SentenceTransformer
 
             self._st = SentenceTransformer(model)
+            self._st.max_seq_length = min(self._st.max_seq_length or self.max_tokens, self.max_tokens)
 
     def _prep_batch(self, texts: list[str], is_query: bool) -> list[str]:
         if self.use_instruction:
@@ -83,7 +72,7 @@ class Embedder:
         out = []
         for i in range(0, len(texts), self.batch_size):
             batch_raw = texts[i : i + self.batch_size]
-            batch_raw = _truncate_for_model(batch_raw, self.model)
+            batch_raw = _truncate_chars(batch_raw, self.max_tokens * (2 if self._st is not None else 1))
             batch = self._prep_batch(batch_raw, is_query=is_query)
             if self._st is not None:
                 vecs = self._st.encode(batch, normalize_embeddings=True, show_progress_bar=False)
