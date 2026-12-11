@@ -90,6 +90,35 @@ def export(db_path: str, seed: int = 7, per_paper: int = 4, eval_frac: float = 0
     return sel
 
 
+def from_manifest(db_path: str, manifest_path: str) -> list[dict]:
+    """The passages the teacher answered, rebuilt exactly from the tracked manifest.
+
+    `export` samples pages and numbers them in order, so its ids depend on what the index
+    holds when it runs; the teacher items were also re-anchored to page pieces (P0045-1).
+    The manifest keeps each passage's id, split, citation and text_sha256 (not the text,
+    whose licence may forbid redistribution), so the text is found again by hash among the
+    index's chunks, raw or as clean_page() shows them. Raises if any passage is missing."""
+    import hashlib
+
+    def sha(t: str) -> str:
+        return hashlib.sha256(t.encode()).hexdigest()
+
+    man = [json.loads(ln) for ln in Path(manifest_path).read_text().splitlines() if ln.strip()]
+    want = {m["text_sha256"] for m in man}
+    found: dict[str, str] = {}
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    for (text,) in con.execute("SELECT text FROM chunks WHERE kind IN ('paper', 'doc', 'wiki')"):
+        for t in (text, clean_page(text)):
+            h = sha(t)
+            if h in want and h not in found:
+                found[h] = t
+    missing = [m["id"] for m in man if m["text_sha256"] not in found]
+    if missing:
+        raise SystemExit(f"{len(missing)} manifest passages not in {db_path}: {missing[:8]}")
+    keys = ("id", "group", "kind", "cite", "url", "license", "split")
+    return [{**{k: m.get(k) for k in keys}, "text": found[m["text_sha256"]]} for m in man]
+
+
 # ---- assemble -----------------------------------------------------------------
 
 def validate(items: list[dict], passages: dict) -> tuple[list[dict], dict]:
@@ -152,6 +181,8 @@ def main(argv=None) -> int:
     ex.add_argument("--db", default="data/kb.sqlite")
     ex.add_argument("--out", default="data/teacher/passages.json")
     ex.add_argument("--seed", type=int, default=7)
+    ex.add_argument("--manifest", help="rebuild the passages listed in this manifest (e.g. "
+                    "data/teacher/passages_manifest.jsonl) instead of sampling new ones")
     asm = sub.add_parser("assemble")
     asm.add_argument("--passages", default="data/teacher/passages.json")
     asm.add_argument("--items", default="data/teacher/out*.jsonl", help="glob of teacher JSONL files")
@@ -164,7 +195,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "export":
-        sel = export(args.db, seed=args.seed)
+        sel = from_manifest(args.db, args.manifest) if args.manifest else export(args.db, seed=args.seed)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps({p["id"]: p for p in sel}, indent=0))
         print(f"{len(sel)} passages -> {args.out}: "

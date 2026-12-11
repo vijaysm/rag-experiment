@@ -91,3 +91,35 @@ def test_context_budget_drops_long_distractors_but_keeps_gold():
         assert len(user) <= 4000 + 500 or user.count("\n\n[") == 1         # within budget, or gold + 1
         gold = int(ex["messages"][2]["content"].rsplit("[", 1)[1].rstrip("]"))
         assert big[ex["meta"]["passage"]]["text"] in user.split(f"[{gold}] ", 1)[1]
+
+
+def test_from_manifest_rebuilds_passages_by_hash(tmp_path):
+    import hashlib
+    import sqlite3
+
+    import pytest
+
+    db = tmp_path / "kb.sqlite"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE chunks (kind TEXT, text TEXT)")
+    con.executemany("INSERT INTO chunks VALUES (?, ?)",
+                    [("paper", "Page two, piece one: the overlap mesh is built first."),
+                     ("doc", "A SIGMA page about mbtempest options."), ("code", "int main() {}")])
+    con.commit()
+    con.close()
+
+    def entry(pid, text, split):
+        return {"id": pid, "group": "g", "kind": "paper", "cite": "c", "url": "u", "license": "cc-by",
+                "split": split, "text_sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+    man = tmp_path / "manifest.jsonl"
+    man.write_text("".join(json.dumps(e) + "\n" for e in [
+        entry("P0001-1", "Page two, piece one: the overlap mesh is built first.", "eval"),
+        entry("P0002", "A SIGMA page about mbtempest options.", "train")]))
+    got = bts.from_manifest(str(db), str(man))
+    assert [(p["id"], p["split"]) for p in got] == [("P0001-1", "eval"), ("P0002", "train")]
+    assert got[1]["text"] == "A SIGMA page about mbtempest options."
+
+    man.write_text(man.read_text() + json.dumps(entry("P0003", "int main() {}", "train")) + "\n")
+    with pytest.raises(SystemExit, match="P0003"):
+        bts.from_manifest(str(db), str(man))
