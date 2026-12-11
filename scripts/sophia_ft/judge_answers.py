@@ -46,6 +46,16 @@ Answer to grade: {answer}"""
 
 
 def judge(prompt: str) -> dict:
+    """One verdict. A reasoning judge (ergo, gpt-oss) now and then returns no content at all;
+    ask again a few times, then record UNPARSED instead of stopping the whole run."""
+    for _ in range(3):
+        out = _judge_once(prompt)
+        if out.get("verdict") != "UNPARSED" or out.get("reason"):
+            return out
+    return out
+
+
+def _judge_once(prompt: str) -> dict:
     url = os.environ.get("JUDGE_URL", "http://localhost:8001/v1").rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if key := os.environ.get("JUDGE_API_KEY"):
@@ -71,6 +81,9 @@ def judge(prompt: str) -> dict:
                 raise SystemExit(f"cannot reach the judge at {url}: {e}")
             print(f"  judge connection error ({e}), retrying", file=sys.stderr, flush=True)
         time.sleep(min(60, 5 * 2 ** attempt))
+    text = text or ""
+    if not text:
+        return {"verdict": "UNPARSED", "reason": ""}
     m = re.search(r"\{.*\}", text, re.S)
     try:
         out = json.loads(m.group(0)) if m else {}
