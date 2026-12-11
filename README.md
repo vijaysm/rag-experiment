@@ -383,6 +383,24 @@ export KB_EMBED_MODEL=BAAI/bge-m3            # local sentence-transformers
 kb ingest --embed
 ```
 
+## Result diversity and prose chunking
+
+* `KB_MAX_PER_DOC` (default 2): at most this many chunks of one file (PDF pages and facts excepted) lead a result list; the
+  others move behind the rest instead of being dropped, so one long page cannot fill the top
+  k. `0` turns the cap off (`Store.search(max_per_doc=...)` in code).
+* `KB_PROSE_CHUNKING=semantic` (opt-in; default `lines`): prose sections longer than one chunk
+  (2,400 characters) are split into whole sentences and blocks (code fences, tables, list
+  items) and cut where the topic shifts most, instead of every 120 lines. Re-ingesting a source
+  with it re-chunks only its long sections; run `kb embed` afterwards. It stays opt-in until it
+  is measured on the whole prose corpus (Confluence and the crawled sites).
+
+## Knowledge bases
+
+`knowledge/<topic>/` holds Markdown pages written from the pinned sources with the
+`knowledge-base-builder` skill (`.claude/skills/`); start at its `INDEX.md`. The `moab` domain
+indexes them as the `knowledge` source, with each page's tags and summary in the chunk
+metadata. Retrieval eval counts a page as a hit when its `sources` name the expected file.
+
 ## Adding sources
 
 * **Publications** (`type: publications` sources `e3sm-papers`, `moab-papers`):

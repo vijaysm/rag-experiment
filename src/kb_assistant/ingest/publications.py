@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from ..chunking import Chunk, _window
+from ..chunking import Chunk, _window, span_body
 from ..config import SourceConfig
 from .oa import license_tier, normalize_license, pdf_candidates, title_matches
 
@@ -414,7 +414,7 @@ def ingest_publications(src: SourceConfig, domain: str):
             lines = text.strip().splitlines()
             spans = _window(1, len(lines), label, lines)
             for n, sp in enumerate(spans, 1):
-                piece = "\n".join(lines[sp.start - 1 : sp.end]).strip()
+                piece = span_body(lines, sp).strip()
                 if not piece:
                     continue
                 tag = label if len(spans) == 1 else f"{label}, piece {n}/{len(spans)}"

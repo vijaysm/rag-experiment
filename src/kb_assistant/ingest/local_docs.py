@@ -7,7 +7,7 @@ import re
 
 import yaml
 
-from ..chunking import Chunk, enrich_text, split_markdown, _window
+from ..chunking import Chunk, enrich_text, split_markdown, _window, span_body
 from ..config import SourceConfig
 from . import iter_files
 
@@ -134,7 +134,7 @@ def ingest_local_docs(src: SourceConfig, domain: str):
             else _window(1, len(lines), abs_path.stem, lines)
         )
         for sp in spans:
-            body = "\n".join(lines[sp.start - 1 : sp.end]).strip()
+            body = span_body(lines, sp).strip()
             if body:
                 enriched = enrich_text(rel, sp.title, body)
                 if page_header:

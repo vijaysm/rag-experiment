@@ -26,7 +26,7 @@ from typing import Iterable
 
 from lxml import etree, html as lxml_html
 
-from ..chunking import Chunk, split_markdown
+from ..chunking import Chunk, split_markdown, span_body
 from ..config import SourceConfig
 
 log = logging.getLogger(__name__)
@@ -353,7 +353,7 @@ def ingest_docs_site(src: SourceConfig, domain: str) -> Iterable[Chunk]:
         doc_title = title or path
         spans = split_markdown(lines, doc_title)
         for sp in spans:
-            body = "\n".join(lines[sp.start - 1 : sp.end]).strip()
+            body = span_body(lines, sp).strip()
             if not body or len(body) < 80:
                 continue
             from ..chunking import enrich_text

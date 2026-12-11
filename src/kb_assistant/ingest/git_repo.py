@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from ..chunking import Chunk, split_file
+from ..chunking import Chunk, split_file, span_body
 from ..config import SourceConfig
 from . import iter_files
 
@@ -102,7 +102,7 @@ def ingest_git_repo(src: SourceConfig, domain: str, files: list[Path] | None = N
             continue
         kind, spans = split_file(lines, rel, rel)
         for sp in spans:
-            body = "\n".join(lines[sp.start - 1 : sp.end]).strip()
+            body = span_body(lines, sp).strip()
             if not body:
                 continue
             # Enrich text with file breadcrumb for better embeddings without harming citation

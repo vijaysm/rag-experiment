@@ -30,7 +30,7 @@ from typing import Iterable
 
 from lxml import etree, html as lxml_html
 
-from ..chunking import Chunk, split_markdown
+from ..chunking import Chunk, split_markdown, span_body
 from ..config import SourceConfig
 
 log = logging.getLogger(__name__)
@@ -312,7 +312,7 @@ def ingest_confluence_crawl(src: SourceConfig, domain: str) -> Iterable[Chunk]:
 
         spans = split_markdown(lines, title)
         for sp in spans:
-            body = "\n".join(lines[sp.start - 1 : sp.end]).strip()
+            body = span_body(lines, sp).strip()
             if not body or len(body) < 60:
                 continue
             from ..chunking import enrich_text

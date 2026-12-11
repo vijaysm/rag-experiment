@@ -49,6 +49,12 @@ class Span:
     start: int  # 1-based inclusive
     end: int  # 1-based inclusive
     meta: dict = field(default_factory=dict)  # copied into Chunk.meta
+    text: str | None = None  # set when the span starts or ends inside a line (sentence chunks)
+
+
+def span_body(lines: list[str], sp: Span) -> str:
+    """The text of a span: its own text when it splits a line, else its lines."""
+    return sp.text if sp.text is not None else "\n".join(lines[sp.start - 1 : sp.end])
 
 
 def _window(start: int, end: int, title: str, lines: list[str] | None = None,
@@ -84,6 +90,45 @@ def _window(start: int, end: int, title: str, lines: list[str] | None = None,
     return spans
 
 
+def _prose_window(start: int, end: int, title: str, lines: list[str]) -> list[Span]:
+    """A prose section as one span when it fits; else, with KB_PROSE_CHUNKING=semantic,
+    chunks of whole sentences and blocks cut at topic shifts (see semantic_chunks), and by
+    default _window's fixed line windows."""
+    from . import semantic_chunks as sc
+
+    size = sum(len(x) + 1 for x in lines[start - 1 : end])
+    if sc.mode() != "semantic" or (end - start + 1 <= MAX_LINES and size <= MAX_CHARS):
+        return _window(start, end, title, lines)
+    us = sc.units(lines, start, end)
+    groups = sc.group(us, MAX_CHARS)
+    if len(groups) < 2:
+        return _window(start, end, title, lines)
+    spans: list[Span] = []
+    for i, g in enumerate(groups, 1):
+        name = f"{title} (part {i})"
+        if len(g) == 1 and len(g[0].text) > MAX_CHARS:
+            # One block too large for a chunk (a long code listing or table): line windows.
+            for k, sp in enumerate(_window(g[0].start, g[0].end, name, lines), 1):
+                sp.title = f"{name}.{k}" if sp.title != name else name
+                spans.append(sp)
+            continue
+        spans.append(Span(name, g[0].start, g[-1].end))
+    # Where a sentence boundary falls inside a line, the two chunks share that line; give
+    # both their own text so the line's sentences are not repeated.
+    for a, b, ga, gb in zip(spans, spans[1:], groups, groups[1:]):
+        if a.end == b.start:
+            a.text = _units_text(ga)
+            b.text = _units_text(gb)
+    return spans
+
+
+def _units_text(units) -> str:
+    out = []
+    for prev, u in zip([None, *units], units):
+        out.append(u.text if prev is None else ((" " if prev.end == u.start else "\n") + u.text))
+    return "".join(out)
+
+
 _MD_HEADING = re.compile(r"^(#{1,4})\s+(.*\S)\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
@@ -117,7 +162,7 @@ def split_markdown(lines: list[str], doc_title: str) -> list[Span]:
         if end < ln:
             continue
         path = " > ".join(t for _, t in stack)
-        spans.extend(_window(ln, end, path, lines))
+        spans.extend(_prose_window(ln, end, path, lines))
     return spans
 
 
@@ -149,7 +194,7 @@ def split_rst(lines: list[str], doc_title: str) -> list[Span]:
         end = heads[idx + 1][0] - 1 if idx + 1 < len(heads) else len(lines)
         if end < ln:
             continue
-        spans.extend(_window(ln, end, " > ".join(t for _, t in stack), lines))
+        spans.extend(_prose_window(ln, end, " > ".join(t for _, t in stack), lines))
     return spans
 
 

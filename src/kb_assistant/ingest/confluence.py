@@ -41,7 +41,7 @@ from pathlib import Path
 
 import yaml
 
-from ..chunking import Chunk, split_markdown
+from ..chunking import Chunk, split_markdown, span_body
 from ..config import SourceConfig
 
 log = logging.getLogger(__name__)
@@ -112,7 +112,7 @@ def ingest_confluence(src: SourceConfig, domain: str):
         trail = " > ".join([*(meta.get("ancestors") or []), meta["title"]])
         rel = path.relative_to(root).as_posix()
         for sp in split_markdown(body, meta["title"]):
-            text = "\n".join(body[sp.start - 1 : sp.end]).strip()
+            text = span_body(body, sp).strip()
             if len(text) < 40:
                 continue
             section = sp.title.split(" > ", 1)[1] if " > " in sp.title else ""
