@@ -154,6 +154,20 @@ sources:
     # Or select pages directly instead of whole spaces, e.g.:
     # cql: 'type = page AND space = "DOC" AND label = "howto"'
 
+  # The spaces anonymous visitors can read (tested 2026-12-11: DOC and ET; ED, IPD and
+  # EIDMG need a login), fetched WITHOUT credentials so nothing members-only can enter:
+  #   env -u CONFLUENCE_EMAIL -u CONFLUENCE_API_TOKEN -u CONFLUENCE_PAT kb --domain config/domains/e3sm.yaml confluence fetch --source e3sm-confluence-public
+  # Public, so these passages may go to hosted models and into training data
+  # (docs/RUNBOOK_SOPHIA_R3.md). The same pages also sit in e3sm-confluence as internal.
+  - name: e3sm-confluence-public
+    type: confluence
+    url: https://e3sm.atlassian.net/wiki
+    local_path: data/confluence-public/e3sm
+    acl_group: public
+    spaces:
+      - DOC
+      - ET
+
 # CIME XML files parsed into exact-lookup tables (paths relative to the E3SM repo).
 structured:
   repo: E3SM

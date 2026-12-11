@@ -114,15 +114,26 @@ def format_history(history: list[tuple[str, str]]) -> str:
             + "\n\n".join(lines) + "\n\n")
 
 
+def render_messages(question: str, hits: list[Hit], domain_desc: str,
+                    history: list[tuple[str, str]] | None = None, max_chars: int | None = None,
+                    max_tokens: int | None = None) -> list[dict]:
+    """The system and user messages the model sees for a question and its passages. Serving
+    (`generate`) and training-data builders (finetune/retriever_raft.py) both use this, so a
+    fine-tuned model is trained on exactly the prompt it is served with."""
+    system = SYSTEM_PROMPT.format(domain_desc=domain_desc)
+    user = (format_history(history) if history else "") + \
+        f"Context:\n{format_context(hits, max_chars=max_chars, max_tokens=max_tokens)}\n\nQuestion: {question}"
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
 def generate(question: str, hits: list[Hit], domain_desc: str, history: list[tuple[str, str]] | None = None,
              **kw) -> str:
     """The model's raw answer (with [n] citations), no source list appended. history holds
     earlier (question, answer) pairs of a conversation, oldest first."""
-    system = SYSTEM_PROMPT.format(domain_desc=domain_desc)
     max_toks = kw.pop("max_context_tokens", None)
     max_chars = kw.pop("max_chars", None)
-    user = (format_history(history) if history else "") + \
-        f"Context:\n{format_context(hits, max_chars=max_chars, max_tokens=max_toks)}\n\nQuestion: {question}"
+    system, user = (m["content"] for m in render_messages(question, hits, domain_desc, history,
+                                                          max_chars=max_chars, max_tokens=max_toks))
     if os.environ.get("KB_LLM_MERGE_SYSTEM"):
         # Some chat templates (e.g. older Gemma) reject a separate system role.
         messages = [{"role": "user", "content": f"{system}\n\n{user}"}]

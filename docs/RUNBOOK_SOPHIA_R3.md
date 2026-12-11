@@ -105,14 +105,78 @@ documents; held-out pages include Generate, Regrid, and Split Climatologies with
 Ice Sheet Coupling, Map file analysis, How to Create a New PE Layout. 249 pages carry a
 remapping, moab or coupler tag.
 
-## 5. Still to build before training round 3
+## 5. Contexts from the serving retriever (`finetune/retriever_raft.py`)
 
-* **Contexts from the serving retriever** (plan item 2). `assemble` still samples 3 random
-  distractors from the same passage file; the pilot shows them to be unrelated (an archive
-  volume table next to an mbtempest question), so the model learns little about choosing
-  among close passages. Build the context from `kb search` over the round 2 index (public
-  passages only) with the gold inserted, in the serving prompt format.
+Rounds 1 and 2 trained on a prompt that serving never produces: a short system prompt, bare
+`[n] text` blocks, and the gold among 3 random distractors (BM25 neighbours for facts). At
+serving time the model gets `SYSTEM_PROMPT` with the domain descriptions and the top 8 hybrid
+hits as `[n] title | citation` blocks. `llm.render_messages` now builds that prompt for both
+`generate` and the training builder, and `retriever_raft.py` re-renders every existing RAFT
+example through it:
+
+* retrieve with the question exactly as `kb eval --answers` does (`Store.search`, k=8,
+  `KB_ACL_GROUPS=public`, the embedder from `KB_EMBED_MODEL`, all domains);
+* locate the gold by its evidence (the teacher's verbatim quote; for facts, the longest
+  backticked value in the answer), whitespace-insensitively. Retrieved: it keeps its rank.
+  Not retrieved: the index chunk holding it replaces hit 8 at a random rank ("inserted"), or
+  the old gold text does when no public chunk holds it ("synthetic");
+* the answer cites the first passage holding the evidence; 10% of examples drop every such
+  passage and answer "The provided context does not contain this information.";
+* held-out sources never appear: `--exclude-heldout` takes eval YAMLs (their expect_paths)
+  and passages JSONs (their eval-split pages, `DOC/<id>.md`);
+* choices are seeded per example, so the output does not depend on `--workers`.
+
+The index is the round 2 index plus the public Confluence pages as their own source
+(`e3sm-confluence-public`, acl `public`, `data/confluence-public/e3sm` linked to
+`$R3/confluence-public`), so Confluence questions can retrieve their own pages:
+
+```bash
+cp $R2/kb-r2.sqlite $R3/kb-r3.sqlite
+mkdir -p data/confluence-public && ln -sfn $R3/confluence-public data/confluence-public/e3sm
+$KB --db $R3/kb-r3.sqlite --domain config/domains/e3sm.yaml ingest --only e3sm-confluence-public   # 7,694 chunks, 14 s
+qsub -v KB_DB=$R3/kb-r3.sqlite -o $R3/logs/embed-r3.log scripts/sophia_ft/embed_index.pbs        # vectors for the new chunks
+```
+
+Build on a node-local copy of the index (Lustre makes each SQLite query about 1.5x slower):
+
+```bash
+L=/tmp/$USER-r3; mkdir -p $L; cp $R3/kb-r3.sqlite $L/
+KB_EMBED_MODEL=BAAI/bge-m3 HF_HUB_OFFLINE=1 PYTHONPATH=src $PY finetune/retriever_raft.py --db $L/kb-r3.sqlite \
+    --examples $R2/sft/facts.jsonl $R2/sft/teacher_raft.jsonl $R3/sft/confluence_raft_pilot.jsonl \
+    --exclude-heldout eval/teacher_heldout.yaml $R3/sft/confluence_passages.json \
+    --out $R3/sft/retriever_raft.jsonl --workers 8
+```
+
+BM25-only run (no embedder), 13.5 min with 8 workers on a login node:
+
+| | examples | gold retrieved | inserted | synthetic | no gold |
+|---|---|---|---|---|---|
+| facts | 4,376 | 3,839 | 115 | 0 | 422 |
+| teacher, papers | 198 | 84 | 34 | 63 | 17 |
+| teacher, sigma (MOAB) | 212 | 150 | 29 | 2 | 31 |
+| teacher, Confluence pilot | 66 | 52 | 8 | 0 | 6 |
+| all | 4,852 | 4,125 | 186 | 65 | 476 |
+
+Gold rank when retrieved: 1 in 3,103, 2 in 681, 3 to 8 in 341. Prompts: median 13,900
+characters (about 3,500 tokens), p95 19,100, max 23,500. **Train with `MAX_LENGTH=6144`**
+(`train_r2.pbs` defaults to 4096, which would drop about half; serving allows 32k).
+
+Not carried over: the 509 old "not in context" fact examples (replaced by the fresh no-gold
+variants), and 216 facts (162 `machine`, 52 `tool`, 2 `grid`) whose answers do not backtick
+their value, so their gold cannot be located safely (a bare "128" is in every machine block).
+Paper teacher items are often "synthetic" because their evidence crosses the index's page
+chunks; the passage is then the teacher's text under a serving-style header.
+
+A search fix came out of this: `search_facts` joined facts to chunks with a plan that scanned
+every chunk per identifier, about 4 s of every `kb search` on the 94,000-chunk index. A
+`CROSS JOIN` and a `(path, start_line)` index make it 0.02 s with the same results. Existing
+indexes get the index on next open.
+
+## 6. Still to build before training round 3
+
 * **A held-out Confluence set** from the eval-split pages, judged like `teacher_heldout`.
 * **Merge with retrieval changes** on `kb-notes-pilot` (2 chunks per file cap, which moved
-  hybrid held-out recall 39 to 42 of 43; the api_doc facts fix for partial ingests) before any
-  round 3 index work.
+  hybrid held-out recall 39 to 42 of 43; the api_doc facts fix for partial ingests). The cap
+  changes what serving retrieves, so rebuild the training contexts after merging it.
+* **Machine and tool facts** with unbackticked values (216): give them evidence (the fact
+  chunk's id) in `build_sft_dataset.py` instead of guessing it from the answer.

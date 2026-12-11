@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     meta TEXT, text_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS chunks_src ON chunks(domain, source);
+CREATE INDEX IF NOT EXISTS chunks_path_line ON chunks(path, start_line);
 CREATE TABLE IF NOT EXISTS vectors (chunk_id TEXT PRIMARY KEY, vec BLOB);
 CREATE TABLE IF NOT EXISTS facts (
     domain TEXT, kind TEXT, source TEXT, key TEXT, key_lower TEXT, path TEXT, line INT,
@@ -456,7 +457,10 @@ class Store:
         hits, seen = [], set()
         where, args = self._filters(domain, source, "fact", acl_groups)
         # Facts from indexes built before facts carried a source have source ''.
-        sql = ("SELECT c.* FROM facts f JOIN chunks c ON c.domain = f.domain "
+        # CROSS JOIN fixes the loop order: the few matching facts first, then their chunk by
+        # (path, start_line). With a plain JOIN SQLite scanned every chunk per identifier
+        # (about 4 s a query on a 94,000-chunk index, now about 0.02 s).
+        sql = ("SELECT c.* FROM facts f CROSS JOIN chunks c ON c.domain = f.domain "
                "AND (c.source = f.source || ':facts' OR f.source = '') "
                "AND c.path = f.path AND c.start_line = f.line AND c.title = f.kind || ' ' || f.key "
                "WHERE (f.key_lower = ? OR f.extra_keys LIKE ? ESCAPE '!')"
