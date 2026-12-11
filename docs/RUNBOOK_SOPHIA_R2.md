@@ -216,6 +216,52 @@ KB_JUDGE_MODEL=openai/gpt-oss-120b bash $KB_REPO/scripts/sophia_ft/judge_all.sh
 index and model effects. Answers and verdicts go to `$BUNDLE/work/*-r2*.jsonl` beside round 1's.
 Since round 2 has vectors, the jobs load bge-m3 automatically.
 
+### Results (2026-12-11)
+
+Training: 5,558 examples (5,101 facts + 457 teacher), 1 epoch, 331 steps in 2 h 33 min
+(about 25 s/step on a shared node), eval loss about 0.04; merge 5 min.
+
+Judge: `ergo` on the ALCF Tara cluster, which also re-graded every round 1 set so all columns
+share one judge. It is a reasoning model, so it needs `JUDGE_MAX_TOKENS=2000`, and now and
+then it returns an empty reply, which `judge_answers.py` now retries:
+
+```bash
+export ALCF_AI_TOKEN=$(cat ~/.claude-alcf/gateway_key)   # written by ~/bin/global_inference
+ALCF_INFERENCE_URL=https://inference-api.alcf.anl.gov/resource_server/tara/api/v1 \
+KB_JUDGE_MODEL=ergo JUDGE_MAX_TOKENS=2000 bash $KB_REPO/scripts/sophia_ft/judge_all.sh
+```
+
+| ergo verdicts (C / P / W / unparsed) | r1 base | r1 fine-tune | r2 base | r2 fine-tune |
+| --- | --- | --- | --- | --- |
+| teacher_heldout (43) | 23 / 12 / 7 / 1 | 19 / 14 / 9 / 1 | **26 / 12 / 3 / 2** | 18 / 17 / 8 / 0 |
+| moab_seed, with reference (25) | 11 / 5 / 9 / 0 | 9 / 10 / 6 / 0 | 11 / 9 / 4 / 1 | 12 / 11 / 2 / 0 |
+
+Other sets under the same judge, held-out: hosted Gemma 4 E4B 25 / 10 / 7 / 1; Gemma 3 4B
+(Ollama) 20 / 12 / 11 / 0.
+
+| Citation checks | r1 base | r1 fine-tune | r2 base | r2 fine-tune |
+| --- | --- | --- | --- | --- |
+| held-out: cites a passage holding the answer | 38/39 | 37/39 | 39/41 | 38/41 |
+| moab_seed: cites a passage holding the answer | 16/16 | 13/16 | 22/22 | 20/22 |
+| moab_seed: answer passage in context | 16 | 16 | 22 | 22 |
+
+Paired (same questions, CORRECT or not, two-sided sign test):
+
+* r2 base vs r2 fine-tune, held-out: 26 vs 18 correct; 12 questions only the base got right,
+  4 only the fine-tune (p = 0.08); WRONG 3 vs 8. The fine-tune is no better and probably
+  worse on the paper questions: its answers are short (median 26 words against 118 on
+  moab_seed) and lose facts, as in round 1.
+* r2 base vs r2 fine-tune, moab_seed: 11 vs 12 correct (3 vs 4 discordant, p = 1.0);
+  WRONG 4 vs 2.
+* r1 base vs r2 base: held-out 23 to 26, moab_seed WRONG 9 to 4. The index, not the
+  fine-tune, is what improved answers.
+
+Item 2 of the plan (training contexts from the serving retriever) and item 4 (answers that
+keep key numbers) were not in this round; the result above is what they are meant to fix.
+
+Answers and verdicts: `$BUNDLE/work/{answers,judge}-local-{base,ft}-r2*.jsonl`
+(`*-by-ergo.jsonl`), logs in `$R2/logs`.
+
 ## 10. Serve
 
 ```bash
