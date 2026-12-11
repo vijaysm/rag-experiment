@@ -148,10 +148,26 @@ class EndToEnd(unittest.TestCase):
                                      text="other domain", url="https://y")])
         partial = ingest_domain(self.cfg, self.store, only=["E3SM"])
         self.assertNotIn("pruned", partial)
+        self.assertEqual(partial["unconfigured"], ["MOAB"])
         report = ingest_domain(self.cfg, self.store)
         self.assertEqual(report["pruned"], ["MOAB"])
         self.assertEqual(self.store.indexed_sources("e3sm"), {"E3SM", "E3SM:facts"})
         self.assertIn("MOAB", self.store.indexed_sources("moab"))
+
+    def test_prune_removes_unconfigured_sources_only(self):
+        from kb_assistant.chunking import Chunk
+        from kb_assistant.pipeline import prune_unconfigured, unconfigured_sources
+
+        before = self.store.stats()["chunks"]
+        self.store.add_chunks([Chunk(domain="e3sm", source="OLD", kind="code", path=f"src/{i}.cpp",
+                                     title=str(i), text=f"stale chunk {i}", url="https://x") for i in range(3)])
+        self.store.record_source("e3sm", "OLD", "v", 3)
+        self.assertEqual(unconfigured_sources(self.cfg, self.store), ["OLD"])
+        self.assertEqual(prune_unconfigured(self.cfg, self.store), ["OLD"])
+        self.assertEqual(self.store.stats()["chunks"], before)
+        fts = self.store.db.execute("SELECT count(*) FROM chunks_fts").fetchone()[0]
+        self.assertEqual(fts, before)
+        self.assertEqual(prune_unconfigured(self.cfg, self.store), [])
 
     def test_cime_facts_carry_their_source(self):
         self.assertEqual(self.store.lookup("machine", "pm-cpu")[0]["source"], "E3SM")

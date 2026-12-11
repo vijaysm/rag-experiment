@@ -253,11 +253,24 @@ class Store:
         self.db.commit()
 
     # ---- writing -------------------------------------------------------
+    def delete_fts(self, ids) -> None:
+        """Drop the full-text rows of these chunk ids in one pass. chunk_id is an UNINDEXED
+        FTS5 column, so a per-id DELETE scans the whole table each time: clearing MOAB's
+        8,933 chunks from a 94,000-chunk index took over 15 minutes that way, 3 s this way."""
+        ids = list(ids)
+        if not ids:
+            return
+        self.db.execute("CREATE TEMP TABLE IF NOT EXISTS _fts_del (id TEXT PRIMARY KEY)")
+        self.db.execute("DELETE FROM _fts_del")
+        self.db.executemany("INSERT OR IGNORE INTO _fts_del VALUES (?)", [(i,) for i in ids])
+        self.db.execute("DELETE FROM chunks_fts WHERE chunk_id IN (SELECT id FROM _fts_del)")
+        self.db.execute("DELETE FROM _fts_del")
+
     def clear_source(self, domain: str, source: str) -> None:
         self._vcache = None
         ids = [r[0] for r in self.db.execute(
             "SELECT id FROM chunks WHERE domain=? AND source=?", (domain, source))]
-        self.db.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(i,) for i in ids])
+        self.delete_fts(ids)
         self.db.executemany("DELETE FROM vectors WHERE chunk_id=?", [(i,) for i in ids])
         self.db.execute("DELETE FROM chunks WHERE domain=? AND source=?", (domain, source))
 

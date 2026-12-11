@@ -52,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--all-domains", action="store_true",
                    help="embed every chunk in the index, not only those of the configured domains")
 
+    pr = sub.add_parser("prune", help="remove sources the domain YAML no longer names (e.g. renamed); "
+                                      "reads no sources, so it is safe on a copied index")
+    pr.add_argument("--dry-run", action="store_true", help="list them only")
+
     s = sub.add_parser("search", help="hybrid search")
     s.add_argument("query")
     s.add_argument("-k", type=int, default=8)
@@ -174,6 +178,9 @@ def format_report(name: str, report: dict) -> str:
                    else "api docs cache missing — run kb fetch-apidocs")
     if report.get("pruned"):
         out.append(f"removed (no longer configured): {', '.join(report['pruned'])}")
+    if report.get("unconfigured"):
+        out.append(f"not configured, kept by --only (run a full ingest or `kb prune`): "
+                   f"{', '.join(report['unconfigured'])}")
     if "embedded" in report:
         out.append(f"embedded: {report['embedded']} chunks")
     return "\n".join(out)
@@ -405,6 +412,13 @@ def main(argv=None, backend=None) -> int:
         for name in names:
             print(f"{name or 'all domains'}: embedded {embed_missing(store, name, emb)} chunks")
         print(json.dumps({"vectors": store.stats()["vectors"]}))
+    elif args.cmd == "prune":
+        from .pipeline import prune_unconfigured, unconfigured_sources
+
+        for d in domains:
+            names = unconfigured_sources(d, store) if args.dry_run else prune_unconfigured(d, store)
+            verb = "would remove" if args.dry_run else "removed"
+            print(f"{d.name}: {verb} {', '.join(names) if names else 'nothing'}")
     elif args.cmd == "search":
         hits = store.search(args.query, k=args.k, embedder=embedder_from_env(), kind=args.kind,
                             source=args.source, domain=scope)

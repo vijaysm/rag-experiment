@@ -109,18 +109,36 @@ def _replace_chunks(store: Store, domain: str, source: str, chunks: list[Chunk],
             log.info("%s: %d chunks changed in place; their vectors will be rebuilt", source, len(changed))
         stale = set(old) - {c.id for c in chunks}
         if stale:
-            store.db.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(i,) for i in stale])
+            store.delete_fts(stale)
             store.db.executemany("DELETE FROM vectors WHERE chunk_id=?", [(i,) for i in stale])
             store.db.executemany("DELETE FROM chunks WHERE id=?", [(i,) for i in stale])
             log.info("%s: removed %d stale chunks", source, len(stale))
         # Kept chunks are re-added with INSERT OR REPLACE; drop their FTS rows so they are not doubled.
-        store.db.executemany("DELETE FROM chunks_fts WHERE chunk_id=?", [(c.id,) for c in chunks if c.id in old])
+        store.delete_fts(c.id for c in chunks if c.id in old)
     else:
         store.clear_source(domain, source)
     n = 0
     for i in range(0, len(chunks), 2000):
         n += store.add_chunks(chunks[i : i + 2000])
     return n
+
+
+def unconfigured_sources(cfg: DomainConfig, store: Store) -> list[str]:
+    """Sources the index holds for this domain that its YAML no longer names."""
+    keep = {n for src in cfg.sources for n in (src.name, f"{src.name}:facts")} | {"apidocs"}
+    return sorted(store.indexed_sources(cfg.name) - keep)
+
+
+def prune_unconfigured(cfg: DomainConfig, store: Store) -> list[str]:
+    """Remove the chunks and records of sources no longer in the domain YAML. Reads no
+    sources, so unlike a full ingest it is safe on a copied index (`kb prune`)."""
+    pruned = unconfigured_sources(cfg, store)
+    for name in pruned:
+        store.clear_source(cfg.name, name)
+        store.forget_source(cfg.name, name)
+        log.info("%s: removed (no longer in %s)", name, cfg.name)
+    store.commit()
+    return pruned
 
 
 def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None,
@@ -195,14 +213,15 @@ def ingest_domain(cfg: DomainConfig, store: Store, only: list[str] | None = None
             store.add_chunks(fact_chunks)
             report["facts"] = len(facts)
             log.info("facts: %d", len(facts))
+    # A source removed from (or renamed in) the domain YAML must not leave stale chunks behind.
+    unconfigured = unconfigured_sources(cfg, store)
+    if only and unconfigured:
+        # A partial ingest leaves them, but says so: a renamed source otherwise sits beside its
+        # new name as a duplicate (round 1's "MOAB" beside round 2's "moab").
+        report["unconfigured"] = unconfigured
+        log.warning("not in %s, kept by a partial ingest: %s", cfg.name, ", ".join(unconfigured))
     if not only:
-        # A source removed from (or renamed in) the domain YAML must not leave stale chunks behind.
-        keep = {n for src in cfg.sources for n in (src.name, f"{src.name}:facts")} | {"apidocs"}
-        pruned = sorted(store.indexed_sources(cfg.name) - keep)
-        for name in pruned:
-            store.clear_source(cfg.name, name)
-            store.forget_source(cfg.name, name)
-            log.info("%s: removed (no longer in %s)", name, cfg.name)
+        pruned = prune_unconfigured(cfg, store)
         if pruned:
             report["pruned"] = pruned
     if cfg.apidocs:
