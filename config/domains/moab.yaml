@@ -17,7 +17,8 @@ sources:
     local_path: data/sources/moab
     # Moved from bitbucket.org/fathomteam/moab on 2026-12-01; the move rewrote every commit
     # SHA (see MIGRATION.md in the repository). 007ad166 is the last Bitbucket master commit
-    # (PR #777, release-v5.7.0), the GitHub counterpart of the earlier pin b43f3e3f.
+    # (PR #777, release-v5.7.0, tree 2e03f3be), four merges after the earlier pin b43f3e3f
+    # (PR #775, tree c099762c), whose GitHub twin is 4fb79e73. Round 1 indexed master@8d93311.
     url: https://github.com/sigma-toolkit/moab
     rev: 007ad16654c524f237ea1ab405414c875168ac1e
     include:

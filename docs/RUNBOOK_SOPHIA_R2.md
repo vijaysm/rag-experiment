@@ -50,18 +50,17 @@ $P/E3SM-RAG/conda-e3sm-rag/bin/hf download BAAI/bge-m3             # embedder, a
 ALCF token for judging: as in `FINETUNE_SOPHIA.md` (`ALCF_AI_TOKEN`, or
 `~/inference_auth_token.py`). Tokens last about 48 h.
 
-## 3. MOAB pin check (once, before fetching)
+## 3. MOAB pin (checked 2026-12-10)
 
 MOAB moved to `github.com/sigma-toolkit/moab`; the move rewrote every SHA. The config pins
-`007ad166`, believed to be the GitHub twin of the old pin `b43f3e3f`. In an old checkout that
-still has `b43f3e3f`:
+`007ad166` (PR #777, release v5.7.0, tree `2e03f3be`). It is **not** the twin of the earlier
+Bitbucket pin `b43f3e3f` (PR #775, tree `c099762c`); that twin is `4fb79e73`, four merges
+earlier. Round 1 indexed Bitbucket `master@8d93311`, so neither pin matches round 1 exactly;
+round 2 keeps the release. To re-check after a re-fetch:
 
 ```bash
-git -C $KB_REPO/data/sources/moab log -1 --format='%T %ad %s' b43f3e3f
+git -C $KB_REPO/data/sources/moab log -1 --format='%T %s' 007ad166   # tree 2e03f3be...
 ```
-
-The tree must print `2e03f3be7dc56982862b04dd6f203bfc81e67b54`. If it does not, stop and
-send the output; the pin needs correcting first.
 
 ## 4. The round 2 index (login node)
 
@@ -72,9 +71,17 @@ WordPress pages and internal Confluence. Add what round 1 lacked.
 cp $BUNDLE/work/kb-eval.sqlite $R2/kb-r2.sqlite && chmod 600 $R2/kb-r2.sqlite
 cd $KB_REPO
 kb fetch --only moab tempestremap mct e3sm           # all four: the MOAB extractors need every checkout
+kb --domain config/domains/moab.yaml fetch-apidocs     # Doxygen search index (5.7.0): links facts to API docs
 kb --db $R2/kb-r2.sqlite --domain config/domains/moab.yaml ingest --only moab tempestremap mct e3sm
+kb --db $R2/kb-r2.sqlite --domain config/domains/moab.yaml prune   # removes round 1's "MOAB" source
 kb --db $R2/kb-r2.sqlite stats | head -40             # mct and tempestremap must now have chunks
 ```
+
+Round 1 indexed MOAB as source `MOAB` (Bitbucket, `master@8d93311`); the config now names it
+`moab` (GitHub). A partial ingest does not prune, so without `kb prune` both stay: 8,729 old
+chunks beside 9,429 new ones, every MOAB file twice. `ingest --only` now warns about such
+sources. Done on 2026-12-10: 94,042 chunks after the prune, no Bitbucket URLs left; ingest
+32 s, prune 3 s.
 
 Notes:
 
@@ -113,9 +120,28 @@ KB_EMBED_MODEL=BAAI/bge-m3 HF_HUB_OFFLINE=1 \
   $KB_REPO/scripts/retrieval_baseline.sh $R2/kb-r2.sqlite $R2/baseline/r2-hybrid
 ```
 
-The embedding time for about 90,000 chunks has not been measured; the job has 4 h and resumes
-if resubmitted. The hybrid run tests item 1 of the round 2 plan: does dense retrieval bring
+Measured 2026-12-10: about 2,000 chunks a minute on one A100 (94,042 chunks in under an hour)
+with texts cut at 512 model tokens. The first attempt managed 512 chunks in 20 minutes: the
+old code loaded tiktoken per batch, and on a compute node each load waited for a download to
+time out. The job resumes if resubmitted. The hybrid run tests item 1 of the round 2 plan: does dense retrieval bring
 `driver-moab` Fortran into the top 8 for the coupler questions?
+
+### Results (2026-12-10, k=8, recall@8)
+
+| Set | r1 BM25 | r2 BM25 | r2 hybrid (bge-m3) |
+| --- | --- | --- | --- |
+| moab_seed (32) | 13 | 14 | **22** |
+| teacher_heldout (43) | 38 | 38 | 39 |
+| e3sm_seed (15) | 10 | 9 | 13 |
+| confluence_seed (12) | 7 | 7 | 8 |
+| papers_seed (13) | 12 | 12 | 12 |
+
+moab_seed by category, r2 BM25 to r2 hybrid: coupler 0 to 2 of 5, MCT 1 to 3 of 4, TempestRemap
+0 to 1 of 3, tools 6 to 8 of 8, iMOAB API 4 to 5 of 6, mbtempest 2 of 4 both. Ingesting MCT and
+TempestRemap alone moved BM25 by one question; the dense lane is what reaches the new code.
+Still short of the plan's 24 of 32. Remaining misses: three coupler questions, `mct-gsmap`,
+`tr-overlap`, `tr-moab-online`, `ex-hello`, two mbtempest options, `imoab-comm-graph`.
+Outputs: `$R2/baseline/{r1-bm25,r2-bm25,r2-hybrid}`.
 
 ## 7. Training data (login node)
 
@@ -124,7 +150,8 @@ cd $KB_REPO
 # a. Fact RAFT (CIME and MOAB facts), BM25 hard negatives from public doc/config/code only
 $PY finetune/build_sft_dataset.py --db $R2/kb-r2.sqlite --out $R2/sft/facts.jsonl --hard-negatives --seed 0
 # b. Teacher RAFT from the tracked teacher items; held-out YAML written aside, never over the tracked one
-$PY finetune/build_teacher_set.py export --db $R2/kb-r2.sqlite --out $R2/sft/passages.json
+$PY finetune/build_teacher_set.py export --db $R2/kb-r2.sqlite --manifest data/teacher/passages_manifest.jsonl \
+    --out $R2/sft/passages.json
 $PY finetune/build_teacher_set.py assemble --passages $R2/sft/passages.json \
     --items 'data/teacher/out*.jsonl' --out $R2/sft/teacher_raft.jsonl \
     --eval-out $R2/sft/teacher_heldout.yaml
@@ -133,6 +160,13 @@ diff $R2/sft/teacher_heldout.yaml eval/teacher_heldout.yaml && echo "same held-o
 cat $R2/sft/facts.jsonl $R2/sft/teacher_raft.jsonl > $R2/sft/train_mix.jsonl
 wc -l $R2/sft/*.jsonl
 ```
+
+`--manifest` rebuilds exactly the passages the teacher answered, finding each text in the
+index by its `text_sha256`. Without it, `export` samples and numbers pages afresh: on the round 2
+index that kept 243 of 500 items (257 `unknown_id`) and produced 0 held-out questions, because
+the tracked items point at page pieces (`P0045-1`) that only the manifest records. With it
+(2026-12-10): 357 passages, 500 items kept, 457 training examples byte-identical to round 1's
+`teacher_raft.jsonl`, and the same 43 held-out questions.
 
 Checks before training:
 
