@@ -141,25 +141,34 @@ Build on a node-local copy of the index (Lustre makes each SQLite query about 1.
 
 ```bash
 L=/tmp/$USER-r3; mkdir -p $L; cp $R3/kb-r3.sqlite $L/
-KB_EMBED_MODEL=BAAI/bge-m3 HF_HUB_OFFLINE=1 PYTHONPATH=src $PY finetune/retriever_raft.py --db $L/kb-r3.sqlite \
+HF_HOME=$P/E3SM-RAG/data/hf_cache KB_EMBED_MODEL=BAAI/bge-m3 HF_HUB_OFFLINE=1 PYTHONPATH=src \
+    $PY finetune/retriever_raft.py --db $L/kb-r3.sqlite \
     --examples $R2/sft/facts.jsonl $R2/sft/teacher_raft.jsonl $R3/sft/confluence_raft_pilot.jsonl \
     --exclude-heldout eval/teacher_heldout.yaml $R3/sft/confluence_passages.json \
     --out $R3/sft/retriever_raft.jsonl --workers 8
 ```
 
-BM25-only run (no embedder), 13.5 min with 8 workers on a login node:
+Results, `$R3/sft/retriever_raft.jsonl` (hybrid, as served: 15.7 min, 12 workers x 8 threads
+on a login node; the BM25-only run in brackets, 13.5 min, 8 workers):
 
 | | examples | gold retrieved | inserted | synthetic | no gold |
 |---|---|---|---|---|---|
-| facts | 4,376 | 3,839 | 115 | 0 | 422 |
-| teacher, papers | 198 | 84 | 34 | 63 | 17 |
-| teacher, sigma (MOAB) | 212 | 150 | 29 | 2 | 31 |
-| teacher, Confluence pilot | 66 | 52 | 8 | 0 | 6 |
-| all | 4,852 | 4,125 | 186 | 65 | 476 |
+| facts | 4,376 | 3,924 (3,839) | 30 (115) | 0 | 422 |
+| teacher, papers | 198 | 97 (84) | 21 (34) | 63 (63) | 17 |
+| teacher, sigma (MOAB) | 212 | 151 (150) | 29 (29) | 1 (2) | 31 |
+| teacher, Confluence pilot | 66 | 47 (52) | 13 (8) | 0 | 6 |
+| all | 4,852 | 4,219 (4,125) | 93 (186) | 64 (65) | 476 |
 
-Gold rank when retrieved: 1 in 3,103, 2 in 681, 3 to 8 in 341. Prompts: median 13,900
-characters (about 3,500 tokens), p95 19,100, max 23,500. **Train with `MAX_LENGTH=6144`**
-(`train_r2.pbs` defaults to 4096, which would drop about half; serving allows 32k).
+Gold rank when retrieved: 1 in 3,716 (3,103), 2 in 336 (681), 3 to 8 in 167 (341). So the
+model mostly learns to cite the top passage among 7 close neighbours; the inserted and
+no-gold examples teach it to look past rank 1. Prompts: median 12,500 characters (about
+3,100 tokens), p95 18,800, max 23,200. **Train with `MAX_LENGTH=6144`** (`train_r2.pbs`
+defaults to 4096, which would drop a large share; serving allows 32k).
+
+Checked: no held-out paper path and no eval-split Confluence page appears in any context
+(2,594 Confluence blocks: 2,475 from train pages, 119 from public pages the passage builder
+skips by title). The Confluence pilot file gave 66 examples; 15 were skipped (its own "not in
+context" variants, replaced by fresh ones, and answers without a trailing citation).
 
 Not carried over: the 509 old "not in context" fact examples (replaced by the fresh no-gold
 variants), and 216 facts (162 `machine`, 52 `tool`, 2 `grid`) whose answers do not backtick

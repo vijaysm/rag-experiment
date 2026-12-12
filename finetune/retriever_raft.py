@@ -27,7 +27,8 @@ prompt and "[n] title | citation" blocks. This script re-renders existing RAFT e
         --out $R3/sft/retriever_raft.jsonl
 
 Run from the repository root (domain descriptions come from config/domains, as for `kb`).
-Set KB_EMBED_MODEL=BAAI/bge-m3 (HF_HUB_OFFLINE=1) to match serving on an index with vectors.
+Set KB_EMBED_MODEL=BAAI/bge-m3, HF_HOME to the model cache and HF_HUB_OFFLINE=1 to match
+serving on an index with vectors.
 """
 
 from __future__ import annotations
@@ -236,6 +237,9 @@ def main(argv=None) -> int:
 
     if args.workers > 1:
         import multiprocessing as mp
+
+        # A worker that fails in its initializer is replaced by the pool forever: check here.
+        _init_worker(*init)
 
         pool = mp.get_context("spawn").Pool(args.workers, _init_worker, init)
         results = pool.imap(_build_one, jobs, chunksize=8)
